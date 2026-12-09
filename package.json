@@ -1,0 +1,27 @@
+{
+  "name": "smart-canteen-mvp",
+  "version": "1.0.0",
+  "description": "Smart Canteen Ordering and Queue Management System - College MVP",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "seed": "node src/db/seed.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "keywords": [
+    "canteen",
+    "queue-management",
+    "express",
+    "sqlite",
+    "better-sqlite3"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "better-sqlite3": "^13.2.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2"
+  }
+}

@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DSATM CANTEEN — Ordering &amp; Queue System</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand-wrap">
+        <span class="badge">College MVP</span>
+        <div>
+          <h1>DSATM CANTEEN</h1>
+          <p class="subtitle">Ordering &amp; Live Queue</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="health-pill" class="health-pill health-loading">Checking...</span>
+        <button id="user-chip" class="user-chip hidden" type="button" title="Account &amp; Password"></button>
+        <button id="auth-toggle-btn" class="btn btn-sm btn-light" type="button">Sign In</button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabbar" aria-label="Main Navigation">
+    <div class="container tabbar-inner" id="nav-tabs"></div>
+  </nav>
+
+  <main class="container main-content">
+    <div id="toast-banner" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- Auth Panel (Login / Student Registration / Demo Accounts) -->
+    <section id="auth-panel" class="card auth-panel hidden" aria-label="Account Sign In">
+      <div class="card-header-row">
+        <h2 id="auth-title">Sign In to DSATM CANTEEN</h2>
+        <button id="auth-close-btn" class="btn-icon" type="button" aria-label="Close sign in panel">&times;</button>
+      </div>
+
+      <div class="segmented" role="tablist">
+        <button id="mode-login-btn" class="seg-btn active" type="button">Sign In</button>
+        <button id="mode-register-btn" class="seg-btn" type="button">Student Sign Up</button>
+      </div>
+
+      <form id="login-form" class="stack-form">
+        <label>
+          Phone Number or USN / Staff ID
+          <input id="login-identifier" type="text" placeholder="e.g. 9000000003 or 1MS23CS001" required />
+        </label>
+        <label>
+          Password
+          <input id="login-password" type="password" placeholder="Enter password" required />
+        </label>
+        <button class="btn btn-primary" type="submit">Sign In</button>
+
+        <div class="demo-box">
+          <p class="demo-title">Fake Demo Accounts (1-Click Sign In)</p>
+          <div class="demo-grid">
+            <button type="button" class="btn btn-outline btn-xs" data-demo-id="1MS23CS001" data-demo-pw="Student@123">
+              Student (Ananya)
+            </button>
+            <button type="button" class="btn btn-outline btn-xs" data-demo-id="STAFF001" data-demo-pw="Staff@123">
+              Staff (Ravi)
+            </button>
+            <button type="button" class="btn btn-outline btn-xs" data-demo-id="ADMIN001" data-demo-pw="Admin@123">
+              Admin (Asha)
+            </button>
+          </div>
+        </div>
+      </form>
+
+      <form id="register-form" class="stack-form hidden">
+        <label>
+          Full Name
+          <input id="reg-name" type="text" placeholder="e.g. Rahul Verma" required minlength="2" maxlength="80" />
+        </label>
+        <label>
+          10-Digit Phone Number
+          <input id="reg-phone" type="tel" placeholder="e.g. 9876543210" required pattern="\d{10}" />
+        </label>
+        <label>
+          College USN
+          <input id="reg-usn" type="text" placeholder="e.g. 1MS23CS099" required minlength="4" maxlength="20" />
+        </label>
+        <label>
+          Password (min 6 chars)
+          <input id="reg-password" type="password" placeholder="Choose a password" required minlength="6" />
+        </label>
+        <button class="btn btn-primary" type="submit">Create Student Account</button>
+      </form>
+    </section>
+
+    <!-- Dynamic Portal Content -->
+    <div id="view-root"></div>
+  </main>
+
+  <!-- Sticky Mobile Cart Bar (for Student / Guest Menu View) -->
+  <div id="mobile-cart-bar" class="mobile-cart-bar hidden">
+    <div class="container mobile-cart-inner">
+      <div>
+        <strong id="cart-bar-count">0 items</strong>
+        <span id="cart-bar-total">₹0</span>
+      </div>
+      <button id="open-checkout-btn" class="btn btn-primary btn-sm" type="button">Checkout</button>
+    </div>
+  </div>
+
+  <!-- Checkout Modal -->
+  <div id="checkout-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="checkout-heading">
+    <div class="modal-card">
+      <div class="card-header-row">
+        <h2 id="checkout-heading">Confirm Your Order</h2>
+        <button id="checkout-close-btn" class="btn-icon" type="button" aria-label="Close checkout">&times;</button>
+      </div>
+
+      <div id="checkout-items-list" class="checkout-items"></div>
+
+      <div class="checkout-summary">
+        <span>Estimated Subtotal</span>
+        <strong id="checkout-subtotal">₹0</strong>
+      </div>
+      <p class="helper-note">Final prices and stock are verified and calculated by the server.</p>
+
+      <form id="checkout-form" class="stack-form">
+        <label>
+          Order Type
+          <select id="checkout-order-type" required>
+            <option value="DINE_IN">Dine In</option>
+            <option value="TAKEAWAY">Takeaway</option>
+            <option value="PRE_ORDER">Pre-Order (Scheduled Pickup)</option>
+          </select>
+        </label>
+
+        <label id="pickup-time-wrap" class="hidden">
+          Pickup Time Slot
+          <input id="checkout-pickup-time" type="text" placeholder="e.g. 12:30 PM or Today 1:15 PM" maxlength="40" />
+        </label>
+
+        <label>
+          Payment Option (No Online Gateway — Label Only)
+          <select id="checkout-payment-mode" required>
+            <option value="UPI">UPI (Scan QR / Pay at Counter)</option>
+            <option value="COUNTER">Counter Cash</option>
+          </select>
+        </label>
+
+        <button id="place-order-btn" class="btn btn-primary" type="submit">Place Order</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Item Reviews Modal -->
+  <div id="reviews-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="reviews-heading">
+    <div class="modal-card">
+      <div class="card-header-row">
+        <h2 id="reviews-heading">Dish Reviews</h2>
+        <button id="reviews-close-btn" class="btn-icon" type="button" aria-label="Close reviews">&times;</button>
+      </div>
+      <div id="reviews-body"></div>
+    </div>
+  </div>
+
+  <!-- Order Token / Printable Receipt Modal -->
+  <div id="receipt-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="receipt-heading">
+    <div class="modal-card printable-receipt">
+      <div class="card-header-row no-print">
+        <h2 id="receipt-heading">Order Token Receipt</h2>
+        <button id="receipt-close-btn" class="btn-icon" type="button" aria-label="Close receipt">&times;</button>
+      </div>
+      <div id="receipt-body"></div>
+      <div class="action-row no-print">
+        <button id="print-receipt-btn" class="btn btn-primary btn-sm" type="button">Print Token</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Change Password Modal -->
+  <div id="password-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="password-heading">
+    <div class="modal-card">
+      <div class="card-header-row">
+        <h2 id="password-heading">Account &amp; Password</h2>
+        <button id="password-close-btn" class="btn-icon" type="button" aria-label="Close account modal">&times;</button>
+      </div>
+      <p id="account-profile-line" class="muted" style="margin-bottom:0.75rem;"></p>
+      <form id="change-password-form" class="stack-form">
+        <label>
+          Current Password
+          <input id="cur-password" type="password" required />
+        </label>
+        <label>
+          New Password (min 6 chars)
+          <input id="new-password" type="password" required minlength="6" maxlength="72" />
+        </label>
+        <button class="btn btn-primary btn-sm" type="submit">Update Password</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
