@@ -2,6 +2,7 @@ const path = require('path');
 const express = require('express');
 const { PORT, NODE_ENV } = require('./config/env');
 const { getDb, closeDb } = require('./db/connection');
+const { runSeed } = require('./db/seed');
 const healthRoutes = require('./routes/health');
 const authRoutes = require('./routes/auth');
 const menuRoutes = require('./routes/menu');
@@ -41,8 +42,17 @@ const app = createApp();
 
 // Start HTTP server only when executed directly (allows importing `createApp` in tests)
 if (require.main === module) {
-  const server = app.listen(PORT, () => {
-    console.log(`Smart Canteen MVP server running on http://localhost:${PORT} (${NODE_ENV})`);
+  const db = getDb();
+  const userCount = db.prepare('SELECT COUNT(*) AS count FROM users').get().count;
+  if (userCount === 0) {
+    const seedRes = runSeed();
+    console.log(
+      `Auto-seeded empty database: ${seedRes.totalUsers} users, ${seedRes.totalItems} menu items.`
+    );
+  }
+
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`DSATM CANTEEN MVP server running on http://0.0.0.0:${PORT} (${NODE_ENV})`);
   });
 
   function shutdown(signal) {
