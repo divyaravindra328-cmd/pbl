@@ -4,11 +4,16 @@ const jwt = require('jsonwebtoken');
 const { getDb } = require('../db/connection');
 const { JWT_SECRET, JWT_EXPIRES_IN, BCRYPT_ROUNDS } = require('../config/env');
 const { authenticate } = require('../middleware/auth');
+const {
+  checkLoginRateLimit,
+  recordFailedLogin,
+  clearFailedLogins,
+} = require('../middleware/loginRateLimit');
 
 const router = express.Router();
 
 /**
- * Signs a JWT containing only safe non-sensitive claims.
+ * Signs a JWT containing only safe non-sensitive claims and token_version.
  */
 function signUserToken(user) {
   return jwt.sign(
@@ -16,6 +21,7 @@ function signUserToken(user) {
       sub: user.id,
       role: user.role,
       name: user.name,
+      tv: user.token_version || 1,
     },
     JWT_SECRET,
     { expiresIn: JWT_EXPIRES_IN }
@@ -32,13 +38,67 @@ function toSafeUser(user) {
     phone: user.phone,
     usn: user.usn,
     role: user.role,
+    is_active: user.is_active,
     created_at: user.created_at,
   };
 }
 
 /**
+ * Shared portal login handler enforcing rate limit, active status, and allowed roles.
+ * Always returns the same generic 401 error for wrong password, unknown user,
+ * deactivated account, or wrong-role portal attempt.
+ */
+function handlePortalLogin(allowedRoles) {
+  return (req, res, next) => {
+    try {
+      const rawIdentifier = req.body?.identifier || req.body?.phone || req.body?.usn || '';
+      const identifier = String(rawIdentifier).trim();
+      const password = String(req.body?.password || '');
+
+      if (!identifier || !password) {
+        return res.status(400).json({ error: 'ID/Phone and password are required' });
+      }
+
+      const limitStatus = checkLoginRateLimit(req, identifier);
+      if (limitStatus.limited) {
+        return res.status(429).json({
+          error: `Too many failed login attempts. Please try again in ${limitStatus.retryAfterSec}s.`,
+        });
+      }
+
+      const db = getDb();
+      const user = db
+        .prepare(
+          `SELECT id, name, phone, usn, password_hash, role, is_active, token_version, created_at
+           FROM users
+           WHERE phone = ? OR UPPER(usn) = UPPER(?)`
+        )
+        .get(identifier, identifier);
+
+      const passwordMatches = user ? bcrypt.compareSync(password, user.password_hash) : false;
+      const roleAllowed = user ? allowedRoles.includes(user.role) : false;
+      const isActive = user ? user.is_active === 1 : false;
+
+      if (!user || !passwordMatches || !roleAllowed || !isActive) {
+        recordFailedLogin(req, identifier);
+        return res.status(401).json({ error: 'Invalid credentials' });
+      }
+
+      clearFailedLogins(req, identifier);
+      const token = signUserToken(user);
+      return res.json({
+        token,
+        user: toSafeUser(user),
+      });
+    } catch (err) {
+      return next(err);
+    }
+  };
+}
+
+/**
  * POST /api/auth/register
- * Self-registration is strictly locked to STUDENT role.
+ * Self-registration is strictly locked to STUDENT role. Any client `role` field is ignored.
  */
 router.post('/register', (req, res, next) => {
   try {
@@ -72,13 +132,13 @@ router.post('/register', (req, res, next) => {
     const passwordHash = bcrypt.hashSync(password, BCRYPT_ROUNDS);
     const result = db
       .prepare(
-        `INSERT INTO users (name, phone, usn, password_hash, role)
-         VALUES (?, ?, ?, ?, 'STUDENT')`
+        `INSERT INTO users (name, phone, usn, password_hash, role, is_active, token_version)
+         VALUES (?, ?, ?, ?, 'STUDENT', 1, 1)`
       )
       .run(name, phone, usn, passwordHash);
 
     const user = db
-      .prepare('SELECT id, name, phone, usn, role, created_at FROM users WHERE id = ?')
+      .prepare('SELECT id, name, phone, usn, role, is_active, token_version, created_at FROM users WHERE id = ?')
       .get(result.lastInsertRowid);
 
     const token = signUserToken(user);
@@ -93,53 +153,28 @@ router.post('/register', (req, res, next) => {
 
 /**
  * POST /api/auth/login
- * Accepts phone or USN via `identifier` (or `phone` / `usn`) + `password`.
+ * Student login portal only. Staff/Admin credentials receive generic 401 here.
  */
-router.post('/login', (req, res, next) => {
-  try {
-    const rawIdentifier = req.body?.identifier || req.body?.phone || req.body?.usn || '';
-    const identifier = String(rawIdentifier).trim();
-    const password = String(req.body?.password || '');
+router.post('/login', handlePortalLogin(['STUDENT']));
 
-    if (!identifier || !password) {
-      return res.status(400).json({ error: 'Phone/USN and password are required' });
-    }
-
-    const db = getDb();
-    const user = db
-      .prepare(
-        `SELECT id, name, phone, usn, password_hash, role, created_at
-         FROM users
-         WHERE phone = ? OR UPPER(usn) = UPPER(?)`
-      )
-      .get(identifier, identifier);
-
-    if (!user || !bcrypt.compareSync(password, user.password_hash)) {
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
-
-    const token = signUserToken(user);
-    return res.json({
-      token,
-      user: toSafeUser(user),
-    });
-  } catch (err) {
-    return next(err);
-  }
-});
+/**
+ * POST /api/auth/staff-login
+ * Staff & Admin login portal only. Student credentials receive generic 401 here.
+ */
+router.post('/staff-login', handlePortalLogin(['STAFF', 'ADMIN']));
 
 /**
  * GET /api/auth/me
- * Returns the authenticated user's profile from SQLite.
+ * Returns the authenticated active user's profile from SQLite.
  */
 router.get('/me', authenticate, (req, res, next) => {
   try {
     const db = getDb();
     const user = db
-      .prepare('SELECT id, name, phone, usn, role, created_at FROM users WHERE id = ?')
+      .prepare('SELECT id, name, phone, usn, role, is_active, created_at FROM users WHERE id = ?')
       .get(req.user.id);
 
-    if (!user) {
+    if (!user || user.is_active !== 1) {
       return res.status(401).json({ error: 'User account not found' });
     }
 
@@ -151,7 +186,8 @@ router.get('/me', authenticate, (req, res, next) => {
 
 /**
  * POST /api/auth/change-password
- * Authenticated users can update their own password after verifying currentPassword.
+ * Authenticated users (STUDENT, STAFF, ADMIN) can update their own password.
+ * Increments token_version and issues a fresh JWT so older tokens are revoked.
  */
 router.post('/change-password', authenticate, (req, res, next) => {
   try {
@@ -170,7 +206,7 @@ router.post('/change-password', authenticate, (req, res, next) => {
 
     const db = getDb();
     const user = db
-      .prepare('SELECT id, password_hash FROM users WHERE id = ?')
+      .prepare('SELECT id, name, role, password_hash, token_version FROM users WHERE id = ? AND is_active = 1')
       .get(req.user.id);
 
     if (!user || !bcrypt.compareSync(currentPassword, user.password_hash)) {
@@ -178,9 +214,25 @@ router.post('/change-password', authenticate, (req, res, next) => {
     }
 
     const nextHash = bcrypt.hashSync(newPassword, BCRYPT_ROUNDS);
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(nextHash, req.user.id);
+    const nextTokenVersion = (user.token_version || 1) + 1;
 
-    return res.json({ message: 'Password updated successfully' });
+    db.prepare('UPDATE users SET password_hash = ?, token_version = ? WHERE id = ?').run(
+      nextHash,
+      nextTokenVersion,
+      req.user.id
+    );
+
+    const freshToken = signUserToken({
+      id: user.id,
+      role: user.role,
+      name: user.name,
+      token_version: nextTokenVersion,
+    });
+
+    return res.json({
+      message: 'Password updated successfully',
+      token: freshToken,
+    });
   } catch (err) {
     return next(err);
   }

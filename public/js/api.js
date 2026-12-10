@@ -55,14 +55,19 @@
     health: () => request('/api/health'),
     login: (identifier, password) =>
       request('/api/auth/login', { method: 'POST', body: { identifier, password } }),
+    staffLogin: (identifier, password) =>
+      request('/api/auth/staff-login', { method: 'POST', body: { identifier, password } }),
     register: (payload) =>
       request('/api/auth/register', { method: 'POST', body: payload }),
     me: () => request('/api/auth/me'),
-    changePassword: (currentPassword, newPassword) =>
-      request('/api/auth/change-password', {
+    changePassword: async (currentPassword, newPassword) => {
+      const data = await request('/api/auth/change-password', {
         method: 'POST',
         body: { currentPassword, newPassword },
-      }),
+      });
+      if (data.token) setToken(data.token);
+      return data;
+    },
 
     getMenu: (params = {}) => {
       const q = new URLSearchParams();
@@ -104,6 +109,16 @@
     getAdminUsers: () => request('/api/admin/users'),
     createAdminUser: (payload) =>
       request('/api/admin/users', { method: 'POST', body: payload }),
+    toggleUserStatus: (id, isActive) =>
+      request(`/api/admin/users/${id}/status`, {
+        method: 'PATCH',
+        body: { is_active: isActive },
+      }),
+    resetUserPassword: (id, newPassword) =>
+      request(`/api/admin/users/${id}/reset-password`, {
+        method: 'POST',
+        body: { newPassword },
+      }),
     exportOrdersCsv: () => request('/api/admin/export-orders', { rawText: true }),
   };
 })(window);

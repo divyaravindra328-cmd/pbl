@@ -93,18 +93,32 @@ router.get('/summary', (req, res, next) => {
 
 /**
  * GET /api/admin/users
- * Lists users without exposing password hashes.
+ * Lists users without exposing password hashes. Supports optional ?role= filter.
  */
 router.get('/users', (req, res, next) => {
   try {
     const db = getDb();
-    const users = db
-      .prepare(
-        `SELECT id, name, phone, usn, role, created_at
-         FROM users
-         ORDER BY role ASC, id ASC`
-      )
-      .all();
+    const roleFilter = String(req.query.role || '').trim().toUpperCase();
+    let users;
+
+    if (['STUDENT', 'STAFF', 'ADMIN'].includes(roleFilter)) {
+      users = db
+        .prepare(
+          `SELECT id, name, phone, usn, role, is_active, created_at
+           FROM users
+           WHERE role = ?
+           ORDER BY id ASC`
+        )
+        .all(roleFilter);
+    } else {
+      users = db
+        .prepare(
+          `SELECT id, name, phone, usn, role, is_active, created_at
+           FROM users
+           ORDER BY role ASC, id ASC`
+        )
+        .all();
+    }
 
     return res.json({ users });
   } catch (err) {
@@ -114,7 +128,7 @@ router.get('/users', (req, res, next) => {
 
 /**
  * POST /api/admin/users
- * ADMIN only: create a STUDENT, STAFF, or ADMIN account.
+ * ADMIN only: create a STAFF, ADMIN, or STUDENT account.
  */
 router.post('/users', (req, res, next) => {
   try {
@@ -133,8 +147,8 @@ router.post('/users', (req, res, next) => {
     if (!/^\d{10}$/.test(phone)) {
       return res.status(400).json({ error: 'Phone number must be exactly 10 digits' });
     }
-    if (rawUsn !== null && !/^[A-Z0-9]{4,20}$/.test(rawUsn)) {
-      return res.status(400).json({ error: 'USN/ID must be 4-20 alphanumeric characters' });
+    if (rawUsn !== null && !/^[A-Z0-9_-]{3,24}$/.test(rawUsn)) {
+      return res.status(400).json({ error: 'ID/USN must be 3-24 alphanumeric characters' });
     }
     if (role === 'STUDENT' && !rawUsn) {
       return res.status(400).json({ error: 'USN is required for STUDENT accounts' });
@@ -149,22 +163,101 @@ router.post('/users', (req, res, next) => {
       .get(phone, rawUsn, rawUsn);
 
     if (existing) {
-      return res.status(409).json({ error: 'Phone number or USN/ID already exists' });
+      return res.status(409).json({ error: 'Phone number or ID/USN already exists' });
     }
 
     const passwordHash = bcrypt.hashSync(password, BCRYPT_ROUNDS);
     const result = db
       .prepare(
-        `INSERT INTO users (name, phone, usn, password_hash, role)
-         VALUES (?, ?, ?, ?, ?)`
+        `INSERT INTO users (name, phone, usn, password_hash, role, is_active, token_version)
+         VALUES (?, ?, ?, ?, ?, 1, 1)`
       )
       .run(name, phone, rawUsn, passwordHash, role);
 
     const user = db
-      .prepare('SELECT id, name, phone, usn, role, created_at FROM users WHERE id = ?')
+      .prepare('SELECT id, name, phone, usn, role, is_active, created_at FROM users WHERE id = ?')
       .get(result.lastInsertRowid);
 
     return res.status(201).json({ user });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * PATCH /api/admin/users/:id/status
+ * ADMIN only: activate or deactivate a staff/student account.
+ * Deactivating increments token_version so existing JWTs stop working immediately.
+ */
+router.patch('/users/:id/status', (req, res, next) => {
+  try {
+    const userId = Number(req.params.id);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({ error: 'Invalid user id' });
+    }
+
+    if (typeof req.body?.is_active !== 'boolean') {
+      return res.status(400).json({ error: 'is_active boolean is required' });
+    }
+
+    if (userId === req.user.id && req.body.is_active === false) {
+      return res.status(400).json({ error: 'You cannot deactivate your own admin account' });
+    }
+
+    const db = getDb();
+    const target = db.prepare('SELECT id, role FROM users WHERE id = ?').get(userId);
+    if (!target) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const nextActive = req.body.is_active ? 1 : 0;
+    db.prepare(
+      `UPDATE users
+       SET is_active = ?,
+           token_version = CASE WHEN ? = 0 THEN token_version + 1 ELSE token_version END
+       WHERE id = ?`
+    ).run(nextActive, nextActive, userId);
+
+    const updated = db
+      .prepare('SELECT id, name, phone, usn, role, is_active, created_at FROM users WHERE id = ?')
+      .get(userId);
+
+    return res.json({ user: updated });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * POST /api/admin/users/:id/reset-password
+ * ADMIN only: resets a user's password and invalidates existing tokens.
+ */
+router.post('/users/:id/reset-password', (req, res, next) => {
+  try {
+    const userId = Number(req.params.id);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({ error: 'Invalid user id' });
+    }
+
+    const newPassword = String(req.body?.newPassword || '');
+    if (newPassword.length < 6 || newPassword.length > 72) {
+      return res.status(400).json({ error: 'New password must be between 6 and 72 characters' });
+    }
+
+    const db = getDb();
+    const target = db.prepare('SELECT id FROM users WHERE id = ?').get(userId);
+    if (!target) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const passwordHash = bcrypt.hashSync(newPassword, BCRYPT_ROUNDS);
+    db.prepare(
+      `UPDATE users
+       SET password_hash = ?, token_version = token_version + 1
+       WHERE id = ?`
+    ).run(passwordHash, userId);
+
+    return res.json({ message: 'Password reset successfully', id: userId });
   } catch (err) {
     return next(err);
   }

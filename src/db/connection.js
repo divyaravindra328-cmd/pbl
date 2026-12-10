@@ -2,8 +2,22 @@ const fs = require('fs');
 const path = require('path');
 const Database = require('better-sqlite3');
 const { DB_PATH } = require('../config/env');
+const { syncMenuImageUrls } = require('./menuPhotos');
 
 let dbInstance = null;
+
+/**
+ * Ensures older existing SQLite databases get new user security columns safely.
+ */
+function ensureUserColumns(db) {
+  const columns = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (!columns.includes('is_active')) {
+    db.exec('ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))');
+  }
+  if (!columns.includes('token_version')) {
+    db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1');
+  }
+}
 
 /**
  * Ensures the parent directory for the SQLite file exists, opens the database,
@@ -26,6 +40,8 @@ function getDb() {
   const schemaPath = path.join(__dirname, 'schema.sql');
   const schemaSql = fs.readFileSync(schemaPath, 'utf8');
   db.exec(schemaSql);
+  ensureUserColumns(db);
+  syncMenuImageUrls(db);
 
   dbInstance = db;
   return dbInstance;

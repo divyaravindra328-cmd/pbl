@@ -1,52 +1,10 @@
-const bcrypt = require('bcrypt');
-const { BCRYPT_ROUNDS } = require('../config/env');
 const { getDb, closeDb } = require('./connection');
+const { MENU_PHOTO_BY_NAME, syncMenuImageUrls } = require('./menuPhotos');
 
 /**
- * Fake sample users for local MVP testing only:
- * 1 ADMIN, 1 STAFF, 3 STUDENT accounts.
- */
-const SAMPLE_USERS = [
-  {
-    name: 'Asha Rao (Admin)',
-    phone: '9000000001',
-    usn: 'ADMIN001',
-    password: 'Admin@123',
-    role: 'ADMIN',
-  },
-  {
-    name: 'Ravi Kumar (Staff)',
-    phone: '9000000002',
-    usn: 'STAFF001',
-    password: 'Staff@123',
-    role: 'STAFF',
-  },
-  {
-    name: 'Ananya Sharma',
-    phone: '9000000003',
-    usn: '1MS23CS001',
-    password: 'Student@123',
-    role: 'STUDENT',
-  },
-  {
-    name: 'Karthik Nair',
-    phone: '9000000004',
-    usn: '1MS23CS002',
-    password: 'Student@123',
-    role: 'STUDENT',
-  },
-  {
-    name: 'Meera Iyer',
-    phone: '9000000005',
-    usn: '1MS23EC003',
-    password: 'Student@123',
-    role: 'STUDENT',
-  },
-];
-
-/**
- * 12 fake sample menu items distributed evenly across 4 categories:
+ * Sample menu items distributed across 4 categories:
  * Breakfast, Meals, Snacks, Beverages.
+ * (No fake user accounts are seeded; admins are bootstrapped from env vars.)
  */
 const SAMPLE_MENU_ITEMS = [
   // Breakfast (3)
@@ -55,7 +13,7 @@ const SAMPLE_MENU_ITEMS = [
     description: 'Crispy rice crepe stuffed with spiced potato mash, served with chutney and sambar.',
     category: 'Breakfast',
     price: 55,
-    image_url: '/images/masala-dosa.svg',
+    image_url: MENU_PHOTO_BY_NAME['masala dosa'],
     stock_qty: 25,
     is_available: 1,
     is_active: 1,
@@ -65,7 +23,7 @@ const SAMPLE_MENU_ITEMS = [
     description: 'Two steamed idlis paired with one crispy medu vada, sambar, and coconut chutney.',
     category: 'Breakfast',
     price: 45,
-    image_url: '/images/idli-vada.svg',
+    image_url: MENU_PHOTO_BY_NAME['idli vada combo'],
     stock_qty: 30,
     is_available: 1,
     is_active: 1,
@@ -75,7 +33,7 @@ const SAMPLE_MENU_ITEMS = [
     description: 'Flattened rice tossed with mustard seeds, peanuts, curry leaves, and fresh lemon.',
     category: 'Breakfast',
     price: 30,
-    image_url: '/images/poha-bowl.svg',
+    image_url: MENU_PHOTO_BY_NAME['poha bowl'],
     stock_qty: 20,
     is_available: 1,
     is_active: 1,
@@ -87,7 +45,7 @@ const SAMPLE_MENU_ITEMS = [
     description: 'Wok-tossed basmati rice with mixed vegetables, soy seasoning, and spring onions.',
     category: 'Meals',
     price: 75,
-    image_url: '/images/veg-fried-rice.svg',
+    image_url: MENU_PHOTO_BY_NAME['veg fried rice'],
     stock_qty: 20,
     is_available: 1,
     is_active: 1,
@@ -97,7 +55,7 @@ const SAMPLE_MENU_ITEMS = [
     description: 'Slow-cooked red kidney bean curry served over steamed rice with onion salad.',
     category: 'Meals',
     price: 80,
-    image_url: '/images/rajma-chawal.svg',
+    image_url: MENU_PHOTO_BY_NAME['rajma chawal'],
     stock_qty: 18,
     is_available: 1,
     is_active: 1,
@@ -107,7 +65,7 @@ const SAMPLE_MENU_ITEMS = [
     description: 'Rice, two chapatis, sambar, rasam, seasonal sabzi, curd, and pickle.',
     category: 'Meals',
     price: 95,
-    image_url: '/images/mini-thali.svg',
+    image_url: MENU_PHOTO_BY_NAME['mini south thali'],
     stock_qty: 15,
     is_available: 1,
     is_active: 1,
@@ -119,7 +77,7 @@ const SAMPLE_MENU_ITEMS = [
     description: 'Golden flaky pastry pockets filled with spiced potatoes and green peas.',
     category: 'Snacks',
     price: 30,
-    image_url: '/images/samosa.svg',
+    image_url: MENU_PHOTO_BY_NAME['samosa plate (2 pcs)'],
     stock_qty: 40,
     is_available: 1,
     is_active: 1,
@@ -129,7 +87,7 @@ const SAMPLE_MENU_ITEMS = [
     description: 'Toasted sandwich layered with cucumber, tomato, capsicum, mint chutney, and cheese.',
     category: 'Snacks',
     price: 50,
-    image_url: '/images/veg-sandwich.svg',
+    image_url: MENU_PHOTO_BY_NAME['veg grilled sandwich'],
     stock_qty: 22,
     is_available: 1,
     is_active: 1,
@@ -139,7 +97,7 @@ const SAMPLE_MENU_ITEMS = [
     description: 'Warm baked puff pastry filled with mildly spiced paneer cubes and herbs.',
     category: 'Snacks',
     price: 35,
-    image_url: '/images/paneer-puff.svg',
+    image_url: MENU_PHOTO_BY_NAME['paneer puff'],
     stock_qty: 24,
     is_available: 1,
     is_active: 1,
@@ -151,7 +109,7 @@ const SAMPLE_MENU_ITEMS = [
     description: 'Traditional South Indian brewed coffee topped with frothy hot milk.',
     category: 'Beverages',
     price: 20,
-    image_url: '/images/filter-coffee.svg',
+    image_url: MENU_PHOTO_BY_NAME['filter coffee'],
     stock_qty: 50,
     is_available: 1,
     is_active: 1,
@@ -161,7 +119,7 @@ const SAMPLE_MENU_ITEMS = [
     description: 'Hot spiced milk tea brewed with ginger, cardamom, and tea leaves.',
     category: 'Beverages',
     price: 15,
-    image_url: '/images/masala-chai.svg',
+    image_url: MENU_PHOTO_BY_NAME['masala chai'],
     stock_qty: 60,
     is_available: 1,
     is_active: 1,
@@ -171,7 +129,7 @@ const SAMPLE_MENU_ITEMS = [
     description: 'Chilled blended coffee with milk, sugar, and a light cocoa dust.',
     category: 'Beverages',
     price: 45,
-    image_url: '/images/cold-coffee.svg',
+    image_url: MENU_PHOTO_BY_NAME['cold coffee'],
     stock_qty: 25,
     is_available: 1,
     is_active: 1,
@@ -179,25 +137,11 @@ const SAMPLE_MENU_ITEMS = [
 ];
 
 /**
- * Seeds users and menu items inside a single SQLite transaction.
+ * Seeds menu items and updates existing image URLs inside a SQLite transaction.
  * Pass reset = true (or run with --reset) to clear existing data first.
  */
 function runSeed({ reset = false } = {}) {
   const db = getDb();
-
-  // Hash passwords before entering the synchronous SQLite transaction
-  const preparedUsers = SAMPLE_USERS.map((user) => ({
-    name: user.name,
-    phone: user.phone,
-    usn: user.usn,
-    password_hash: bcrypt.hashSync(user.password, BCRYPT_ROUNDS),
-    role: user.role,
-  }));
-
-  const insertUser = db.prepare(`
-    INSERT OR IGNORE INTO users (name, phone, usn, password_hash, role)
-    VALUES (@name, @phone, @usn, @password_hash, @role)
-  `);
 
   const insertMenuItem = db.prepare(`
     INSERT OR IGNORE INTO menu_items
@@ -218,25 +162,18 @@ function runSeed({ reset = false } = {}) {
       `);
     }
 
-    let usersInserted = 0;
-    for (const user of preparedUsers) {
-      const info = insertUser.run(user);
-      usersInserted += info.changes;
-    }
-
     let itemsInserted = 0;
     for (const item of SAMPLE_MENU_ITEMS) {
       const info = insertMenuItem.run(item);
       itemsInserted += info.changes;
     }
 
-    const totalUsers = db.prepare('SELECT COUNT(*) AS count FROM users').get().count;
+    syncMenuImageUrls(db);
+
     const totalItems = db.prepare('SELECT COUNT(*) AS count FROM menu_items').get().count;
 
     return {
-      usersInserted,
       itemsInserted,
-      totalUsers,
       totalItems,
     };
   });
@@ -250,7 +187,7 @@ if (require.main === module) {
   try {
     const result = runSeed({ reset });
     console.log(
-      `Seed complete (reset=${reset}): inserted ${result.usersInserted} users (total ${result.totalUsers}), ${result.itemsInserted} menu items (total ${result.totalItems}).`
+      `Seed complete (reset=${reset}): inserted ${result.itemsInserted} menu items (total ${result.totalItems}).`
     );
   } catch (err) {
     console.error('Seed failed:', err.message);
@@ -262,6 +199,5 @@ if (require.main === module) {
 
 module.exports = {
   runSeed,
-  SAMPLE_USERS,
   SAMPLE_MENU_ITEMS,
 };

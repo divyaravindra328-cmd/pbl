@@ -2,6 +2,7 @@ const path = require('path');
 const express = require('express');
 const { PORT, NODE_ENV } = require('./config/env');
 const { getDb, closeDb } = require('./db/connection');
+const { ensureInitialAdmin } = require('./db/bootstrapAdmin');
 const { runSeed } = require('./db/seed');
 const healthRoutes = require('./routes/health');
 const authRoutes = require('./routes/auth');
@@ -17,8 +18,14 @@ function createApp() {
   // Parse JSON request bodies with a sensible payload limit
   app.use(express.json({ limit: '100kb' }));
 
-  // Initialize SQLite connection and schema on startup
+  // Initialize SQLite connection, apply schema, and bootstrap initial ADMIN if needed
   getDb();
+  ensureInitialAdmin();
+
+  // Hidden staff/admin sign-in page (not linked from any public page)
+  app.get('/staff-login', (req, res) => {
+    res.sendFile(path.resolve(__dirname, '../public/staff-login.html'));
+  });
 
   // Serve mobile-first static frontend files
   app.use(express.static(path.resolve(__dirname, '../public')));
@@ -43,16 +50,14 @@ const app = createApp();
 // Start HTTP server only when executed directly (allows importing `createApp` in tests)
 if (require.main === module) {
   const db = getDb();
-  const userCount = db.prepare('SELECT COUNT(*) AS count FROM users').get().count;
-  if (userCount === 0) {
+  const menuCount = db.prepare('SELECT COUNT(*) AS count FROM menu_items').get().count;
+  if (menuCount === 0) {
     const seedRes = runSeed();
-    console.log(
-      `Auto-seeded empty database: ${seedRes.totalUsers} users, ${seedRes.totalItems} menu items.`
-    );
+    console.log(`Auto-seeded menu items: ${seedRes.totalItems} items.`);
   }
 
   const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`DSATM CANTEEN MVP server running on http://0.0.0.0:${PORT} (${NODE_ENV})`);
+    console.log(`DSATM CANTEEN server running on http://0.0.0.0:${PORT} (${NODE_ENV})`);
   });
 
   function shutdown(signal) {
