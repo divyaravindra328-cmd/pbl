@@ -74,6 +74,8 @@
       if (params.category && params.category !== 'All') q.set('category', params.category);
       if (params.search) q.set('search', params.search);
       if (params.availableOnly) q.set('availableOnly', 'true');
+      if (params.vegOnly) q.set('vegOnly', 'true');
+      if (params.sort) q.set('sort', params.sort);
       const qs = q.toString();
       return request(`/api/menu${qs ? '?' + qs : ''}`);
     },

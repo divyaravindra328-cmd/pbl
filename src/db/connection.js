@@ -17,6 +17,11 @@ function ensureUserColumns(db) {
   if (!columns.includes('token_version')) {
     db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1');
   }
+
+  const menuCols = db.prepare('PRAGMA table_info(menu_items)').all().map((c) => c.name);
+  if (!menuCols.includes('is_veg')) {
+    db.exec('ALTER TABLE menu_items ADD COLUMN is_veg INTEGER NOT NULL DEFAULT 1 CHECK (is_veg IN (0, 1))');
+  }
 }
 
 /**

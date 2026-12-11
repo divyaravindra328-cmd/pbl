@@ -518,11 +518,16 @@ test('Menu filtering, Admin CRUD, public-queue privacy, CSV export, and password
     assert.equal(pubQueue.data.queue[0].student_id, undefined);
   }
 
-  // Menu category & search filter
-  const filtered = await api('/api/menu?category=Beverages&search=Chai&availableOnly=true');
+  // Menu category, search, vegOnly, and sort filters
+  const filtered = await api('/api/menu?category=Beverages&search=Chai&availableOnly=true&vegOnly=true&sort=price_asc');
   assert.equal(filtered.status, 200);
   assert.equal(filtered.data.items.length, 1);
   assert.equal(filtered.data.items[0].name, 'Masala Chai');
+  assert.equal(filtered.data.items[0].is_veg, 1);
+
+  const sortedByPrice = await api('/api/menu?sort=price_asc');
+  assert.equal(sortedByPrice.status, 200);
+  assert.ok(sortedByPrice.data.items[0].price <= sortedByPrice.data.items[sortedByPrice.data.items.length - 1].price);
 
   // Admin creates, updates, and archives (soft-deletes) a menu item
   const created = await api('/api/menu', {

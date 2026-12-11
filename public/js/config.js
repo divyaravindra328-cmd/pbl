@@ -4,6 +4,10 @@ window.APP_CONFIG = {
   tagline: 'Fresh Campus Food & Express Pickup',
   location: 'DSATM Campus · Food Court',
   timings: 'Mon–Sat · 8:00 AM – 6:00 PM',
+  openDays: [1, 2, 3, 4, 5, 6], // Monday (1) through Saturday (6)
+  openHour: 8,
+  closeHour: 18,
+  marqueeText: 'Hot Chai · Fresh Dosa · Quick Pickup · Samosa Time',
   paymentLabels: {
     UPI: 'Pay at counter - UPI',
     COUNTER: 'Pay at counter - Cash',

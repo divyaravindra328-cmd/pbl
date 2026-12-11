@@ -69,6 +69,12 @@ function parseMenuItemInput(body, { partial = false } = {}) {
     }
   }
 
+  if (body.is_veg !== undefined) {
+    data.is_veg = body.is_veg ? 1 : 0;
+  } else if (!partial) {
+    data.is_veg = 1;
+  }
+
   if (body.is_available !== undefined) {
     data.is_available = body.is_available ? 1 : 0;
   } else if (!partial) {
@@ -99,6 +105,8 @@ router.get('/', (req, res, next) => {
     const category = String(req.query.category || '').trim();
     const search = String(req.query.search || '').trim();
     const availableOnly = req.query.availableOnly === 'true';
+    const vegOnly = req.query.vegOnly === 'true';
+    const sort = String(req.query.sort || '').trim();
 
     const where = ['m.is_active = 1'];
     const params = [];
@@ -114,19 +122,27 @@ router.get('/', (req, res, next) => {
     if (availableOnly) {
       where.push('m.is_available = 1 AND m.stock_qty > 0');
     }
+    if (vegOnly) {
+      where.push('m.is_veg = 1');
+    }
+
+    let orderBy = 'm.category ASC, m.name ASC';
+    if (sort === 'price_asc') orderBy = 'm.price ASC, m.name ASC';
+    else if (sort === 'price_desc') orderBy = 'm.price DESC, m.name ASC';
+    else if (sort === 'rating_desc') orderBy = 'avg_rating DESC, rating_count DESC, m.name ASC';
 
     const items = db
       .prepare(
         `SELECT
            m.id, m.name, m.description, m.category, m.price, m.image_url,
-           m.stock_qty, m.is_available, m.is_active, m.created_at, m.updated_at,
+           m.stock_qty, m.is_veg, m.is_available, m.is_active, m.created_at, m.updated_at,
            ROUND(COALESCE(AVG(f.rating), 0), 1) AS avg_rating,
            COUNT(f.id) AS rating_count
          FROM menu_items m
          LEFT JOIN feedback f ON f.menu_item_id = m.id
          WHERE ${where.join(' AND ')}
          GROUP BY m.id
-         ORDER BY m.category ASC, m.name ASC`
+         ORDER BY ${orderBy}`
       )
       .all(...params);
 
@@ -157,7 +173,7 @@ router.get('/manage', authenticate, requireRole('STAFF', 'ADMIN'), (req, res, ne
       .prepare(
         `SELECT
            m.id, m.name, m.description, m.category, m.price, m.image_url,
-           m.stock_qty, m.is_available, m.is_active, m.created_at, m.updated_at,
+           m.stock_qty, m.is_veg, m.is_available, m.is_active, m.created_at, m.updated_at,
            ROUND(COALESCE(AVG(f.rating), 0), 1) AS avg_rating,
            COUNT(f.id) AS rating_count
          FROM menu_items m
@@ -193,8 +209,8 @@ router.post('/', authenticate, requireRole('ADMIN'), (req, res, next) => {
     const result = db
       .prepare(
         `INSERT INTO menu_items
-           (name, description, category, price, image_url, stock_qty, is_available, is_active)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+           (name, description, category, price, image_url, stock_qty, is_veg, is_available, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         data.name,
@@ -203,6 +219,7 @@ router.post('/', authenticate, requireRole('ADMIN'), (req, res, next) => {
         data.price,
         data.image_url,
         data.stock_qty,
+        data.is_veg,
         data.is_available,
         data.is_active
       );
@@ -252,6 +269,7 @@ router.patch('/:id', authenticate, requireRole('ADMIN'), (req, res, next) => {
       price: data.price ?? existing.price,
       image_url: data.image_url ?? existing.image_url,
       stock_qty: data.stock_qty ?? existing.stock_qty,
+      is_veg: data.is_veg ?? existing.is_veg,
       is_available: data.is_available ?? existing.is_available,
       is_active: data.is_active ?? existing.is_active,
     };
@@ -263,7 +281,7 @@ router.patch('/:id', authenticate, requireRole('ADMIN'), (req, res, next) => {
     db.prepare(
       `UPDATE menu_items
        SET name = ?, description = ?, category = ?, price = ?, image_url = ?,
-           stock_qty = ?, is_available = ?, is_active = ?, updated_at = datetime('now')
+           stock_qty = ?, is_veg = ?, is_available = ?, is_active = ?, updated_at = datetime('now')
        WHERE id = ?`
     ).run(
       merged.name,
@@ -272,6 +290,7 @@ router.patch('/:id', authenticate, requireRole('ADMIN'), (req, res, next) => {
       merged.price,
       merged.image_url,
       merged.stock_qty,
+      merged.is_veg,
       merged.is_available,
       merged.is_active,
       id

@@ -14,17 +14,24 @@
   };
 
   const SPLASH_SESSION_KEY = 'dsatm_canteen_splash_seen';
+  const THEME_KEY = 'dsatm_canteen_theme';
 
   const state = {
     user: null,
     activeTab: 'home',
     isLoading: false,
     quoteIndex: 0,
+    healthCounts: null,
+    spunItem: null,
+    knownReadyOrderIds: new Set(),
     menuItems: [],
+    allMenuItems: [],
     categories: [],
     selectedCategory: 'All',
     searchQuery: '',
     availableOnly: false,
+    vegOnly: false,
+    sortBy: '',
     cart: {}, // { [menuItemId]: { item, quantity } }
     myOrders: [],
     publicQueue: [],
@@ -40,6 +47,7 @@
   };
 
   // DOM references
+  const confettiLayer = document.getElementById('confetti-layer');
   const sessionSplash = document.getElementById('session-splash');
   const splashBrand = document.getElementById('splash-brand');
   const splashQuote = document.getElementById('splash-quote');
@@ -47,7 +55,16 @@
   const brandHomeBtn = document.getElementById('brand-home-btn');
   const headerBrandName = document.getElementById('header-brand-name');
   const headerBrandSub = document.getElementById('header-brand-sub');
+  const openStatusBadge = document.getElementById('open-status-badge');
+  const locationChipText = document.getElementById('location-chip-text');
+  const topSearchInput = document.getElementById('top-search-input');
+  const topSearchWrap = topSearchInput ? topSearchInput.closest('.topbar-search-wrap') : null;
+  const themeToggleBtn = document.getElementById('theme-toggle-btn');
+  const themeIcon = document.getElementById('theme-icon');
+  const topCartBtn = document.getElementById('top-cart-btn');
+  const topCartBadge = document.getElementById('top-cart-badge');
   const healthPill = document.getElementById('health-pill');
+  const healthPillText = document.getElementById('health-pill-text');
   const userChip = document.getElementById('user-chip');
   const changePwBtn = document.getElementById('change-pw-btn');
   const authToggleBtn = document.getElementById('auth-toggle-btn');
@@ -61,15 +78,17 @@
   const viewRoot = document.getElementById('view-root');
   const toastBanner = document.getElementById('toast-banner');
 
-  const mobileCartBar = document.getElementById('mobile-cart-bar');
-  const cartBarCount = document.getElementById('cart-bar-count');
-  const cartBarTotal = document.getElementById('cart-bar-total');
-  const openCheckoutBtn = document.getElementById('open-checkout-btn');
+  const floatingCartBtn = document.getElementById('floating-cart-btn');
+  const floatingCartText = document.getElementById('floating-cart-text');
+  const mobileBottomNav = document.getElementById('mobile-bottom-nav');
 
   const checkoutModal = document.getElementById('checkout-modal');
   const checkoutCloseBtn = document.getElementById('checkout-close-btn');
   const checkoutItemsList = document.getElementById('checkout-items-list');
   const checkoutSubtotal = document.getElementById('checkout-subtotal');
+  const checkoutStudentInfo = document.getElementById('checkout-student-info');
+  const checkoutUserName = document.getElementById('checkout-user-name');
+  const checkoutUserPhone = document.getElementById('checkout-user-phone');
   const checkoutForm = document.getElementById('checkout-form');
   const checkoutOrderType = document.getElementById('checkout-order-type');
   const pickupTimeWrap = document.getElementById('pickup-time-wrap');
@@ -140,23 +159,88 @@
     return 'dish-fallback-default';
   }
 
-  function renderDishMedia(item) {
+  function renderPlateMedia(item, { soldOut = false, sticker = '' } = {}) {
     const imgUrl = String(item?.image_url || '').trim();
     const emoji = getDishEmoji(item);
-    const variantClass = getFallbackVariantClass(item?.category);
     const hasUrl = Boolean(imgUrl);
 
     const imgHtml = hasUrl
       ? `<img class="dish-photo" src="${escapeHtml(imgUrl)}" alt="${escapeHtml(item.name)}" loading="lazy" onerror="window.__dishImgError(this)" />`
       : '';
 
-    return `<div class="dish-media">
+    const soldOutOverlay = soldOut
+      ? '<div class="sold-out-overlay">Sold out</div>'
+      : '';
+
+    let stickerHtml = '';
+    if (sticker) {
+      const cls =
+        sticker === 'Hot Deal'
+          ? 'sticker-hot'
+          : sticker === 'New'
+            ? 'sticker-new'
+            : 'sticker-bestseller';
+      stickerHtml = `<span class="sticker-badge ${cls}">${escapeHtml(sticker)}</span>`;
+    }
+
+    return `${stickerHtml}<div class="plate-wrap ${soldOut ? 'is-sold-out' : ''}">
       ${imgHtml}
-      <div class="dish-fallback ${variantClass} ${hasUrl ? 'hidden' : ''}">
+      <div class="dish-fallback ${hasUrl ? 'hidden' : ''}">
         <span class="dish-emoji" aria-hidden="true">${emoji}</span>
-        <span class="dish-fallback-label">${escapeHtml(item.name)}</span>
       </div>
+      ${soldOutOverlay}
     </div>`;
+  }
+
+  function launchConfetti() {
+    if (!confettiLayer) return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+
+    const colors = ['#5b2bd1', '#ff3d7f', '#ffb300', '#12c2a0', '#35b6ff'];
+    for (let i = 0; i < 32; i += 1) {
+      const piece = document.createElement('span');
+      piece.className = 'confetti-piece';
+      piece.style.left = `${Math.random() * 100}%`;
+      piece.style.background = colors[i % colors.length];
+      piece.style.animationDelay = `${(Math.random() * 0.35).toFixed(2)}s`;
+      confettiLayer.appendChild(piece);
+      setTimeout(() => piece.remove(), 2200);
+    }
+  }
+
+  function updateOpenStatus() {
+    if (!openStatusBadge) return;
+    const now = new Date();
+    const day = now.getDay(); // 0=Sun, 1=Mon..6=Sat
+    const hour = now.getHours();
+    const openDays = CONFIG.openDays || [1, 2, 3, 4, 5, 6];
+    const openHour = CONFIG.openHour ?? 8;
+    const closeHour = CONFIG.closeHour ?? 18;
+    const isOpen = openDays.includes(day) && hour >= openHour && hour < closeHour;
+
+    openStatusBadge.textContent = isOpen ? 'Open' : 'Closed';
+    openStatusBadge.className = `open-status-pill ${isOpen ? 'is-open' : 'is-closed'}`;
+  }
+
+  function applyTheme(theme) {
+    const isDark = theme === 'dark';
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    if (themeIcon) themeIcon.textContent = isDark ? '☀️' : '🌙';
+  }
+
+  function initTheme() {
+    const saved = localStorage.getItem(THEME_KEY) || 'light';
+    applyTheme(saved);
+    if (themeToggleBtn) {
+      themeToggleBtn.addEventListener('click', () => {
+        const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+        const next = current === 'dark' ? 'light' : 'dark';
+        localStorage.setItem(THEME_KEY, next);
+        applyTheme(next);
+      });
+    }
   }
 
   let toastTimeout = null;
@@ -232,10 +316,13 @@
   async function checkHealth() {
     try {
       const data = await api.health();
-      healthPill.textContent = data.database === 'connected' ? 'Online' : 'DB Error';
+      state.healthCounts = data.counts || null;
+      if (healthPillText) {
+        healthPillText.textContent = data.database === 'connected' ? 'Online' : 'DB Error';
+      }
       healthPill.className = `health-pill ${data.database === 'connected' ? 'health-ok' : 'health-err'}`;
     } catch {
-      healthPill.textContent = 'Offline';
+      if (healthPillText) healthPillText.textContent = 'Offline';
       healthPill.className = 'health-pill health-err';
     }
   }
@@ -266,6 +353,10 @@
       authToggleBtn.textContent = 'Sign In';
     }
 
+    const isCustomerOrGuest = !state.user || state.user.role === 'STUDENT';
+    if (topSearchWrap) topSearchWrap.classList.toggle('hidden', !isCustomerOrGuest);
+    if (topCartBtn) topCartBtn.classList.toggle('hidden', !isCustomerOrGuest);
+
     setDefaultTabForRole();
     const tabs = getTabsForRole(state.user?.role);
     navTabs.innerHTML = tabs
@@ -274,6 +365,13 @@
           `<button type="button" class="nav-tab ${state.activeTab === t.id ? 'active' : ''}" data-tab="${t.id}">${escapeHtml(t.label)}</button>`
       )
       .join('');
+
+    if (mobileBottomNav) {
+      mobileBottomNav.classList.toggle('hidden', !isCustomerOrGuest);
+      mobileBottomNav.querySelectorAll('[data-mob-tab]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.mobTab === state.activeTab);
+      });
+    }
 
     updateMobileCartBar();
   }
@@ -284,23 +382,33 @@
 
   function updateMobileCartBar() {
     const entries = getCartEntries();
-    const canShow = state.activeTab === 'menu' && entries.length > 0 && (!state.user || state.user.role === 'STUDENT');
-
-    if (!canShow) {
-      mobileCartBar.classList.add('hidden');
-      return;
-    }
-
     const totalQty = entries.reduce((sum, e) => sum + e.quantity, 0);
     const totalPrice = entries.reduce((sum, e) => sum + Number(e.item.price) * e.quantity, 0);
 
-    cartBarCount.textContent = `${totalQty} item${totalQty === 1 ? '' : 's'}`;
-    cartBarTotal.textContent = formatMoney(totalPrice);
-    mobileCartBar.classList.remove('hidden');
+    if (topCartBadge) {
+      topCartBadge.textContent = String(totalQty);
+      topCartBadge.classList.toggle('hidden', totalQty === 0);
+    }
+
+    const canShow =
+      ['home', 'menu'].includes(state.activeTab) &&
+      entries.length > 0 &&
+      (!state.user || state.user.role === 'STUDENT');
+
+    if (floatingCartBtn && floatingCartText) {
+      if (!canShow) {
+        floatingCartBtn.classList.add('hidden');
+      } else {
+        floatingCartText.textContent = `${totalQty} ${totalQty === 1 ? 'item' : 'items'} · ${formatMoney(totalPrice)}`;
+        floatingCartBtn.classList.remove('hidden');
+      }
+    }
   }
 
   function adjustCart(itemId, delta) {
-    const item = state.menuItems.find((m) => m.id === itemId);
+    const item =
+      state.menuItems.find((m) => m.id === itemId) ||
+      state.allMenuItems.find((m) => m.id === itemId);
     if (!item) return;
 
     const current = state.cart[itemId]?.quantity || 0;
@@ -308,6 +416,7 @@
 
     if (next <= 0) {
       delete state.cart[itemId];
+      showToast(`${item.name} removed`);
     } else if (next > item.stock_qty) {
       showToast(`Only ${item.stock_qty} available for ${item.name}`, true);
       return;
@@ -316,10 +425,46 @@
       return;
     } else {
       state.cart[itemId] = { item, quantity: next };
+      if (delta > 0) showToast(`${item.name} added`);
     }
 
     renderActiveTab();
     updateMobileCartBar();
+    if (!checkoutModal.classList.contains('hidden')) {
+      renderCheckoutDrawerItems();
+    }
+  }
+
+  function renderCheckoutDrawerItems() {
+    const entries = getCartEntries();
+    if (entries.length === 0) {
+      checkoutModal.classList.add('hidden');
+      return;
+    }
+
+    let subtotal = 0;
+    checkoutItemsList.innerHTML = entries
+      .map(({ item, quantity }) => {
+        const line = Number(item.price) * quantity;
+        subtotal += line;
+        return `<div class="checkout-row">
+          <div>
+            <strong>${escapeHtml(item.name)}</strong>
+            <div class="muted">${formatMoney(item.price)} each</div>
+          </div>
+          <div class="inline-edit-row">
+            <div class="stepper">
+              <button type="button" data-drawer-dec="${item.id}" aria-label="Decrease quantity">-</button>
+              <span>${quantity}</span>
+              <button type="button" data-drawer-inc="${item.id}" aria-label="Increase quantity">+</button>
+            </div>
+            <strong>${formatMoney(line)}</strong>
+          </div>
+        </div>`;
+      })
+      .join('');
+
+    checkoutSubtotal.textContent = formatMoney(subtotal);
   }
 
   function openCheckoutModal() {
@@ -336,19 +481,14 @@
     const entries = getCartEntries();
     if (entries.length === 0) return;
 
-    let subtotal = 0;
-    checkoutItemsList.innerHTML = entries
-      .map(({ item, quantity }) => {
-        const line = Number(item.price) * quantity;
-        subtotal += line;
-        return `<div class="checkout-row">
-          <span>${escapeHtml(item.name)} &times; ${quantity}</span>
-          <strong>${formatMoney(line)}</strong>
-        </div>`;
-      })
-      .join('');
+    renderCheckoutDrawerItems();
 
-    checkoutSubtotal.textContent = formatMoney(subtotal);
+    if (checkoutStudentInfo && checkoutUserName && checkoutUserPhone) {
+      checkoutUserName.value = state.user.name || '';
+      checkoutUserPhone.value = state.user.phone || '';
+      checkoutStudentInfo.classList.remove('hidden');
+    }
+
     pickupTimeWrap.classList.toggle('hidden', checkoutOrderType.value !== 'PRE_ORDER');
     checkoutModal.classList.remove('hidden');
   }
@@ -358,24 +498,62 @@
     state.isLoading = true;
     try {
       if (tabId === 'home') {
-        const data = await api.getMenu();
-        state.menuItems = data.items || [];
-        state.categories = data.categories || [];
+        const [menuData, queueData] = await Promise.all([
+          api.getMenu(),
+          api.getPublicQueue().catch(() => ({ queue: [], summary: null })),
+        ]);
+        state.menuItems = menuData.items || [];
+        state.allMenuItems = menuData.items || [];
+        state.categories = menuData.categories || [];
+        state.publicQueue = queueData.queue || [];
+        state.publicQueueSummary = queueData.summary || null;
       } else if (tabId === 'menu') {
         const data = await api.getMenu({
           category: state.selectedCategory,
           search: state.searchQuery,
           availableOnly: state.availableOnly,
+          vegOnly: state.vegOnly,
+          sort: state.sortBy,
         });
         state.menuItems = data.items || [];
         state.categories = data.categories || [];
+        if (
+          state.selectedCategory === 'All' &&
+          !state.searchQuery &&
+          !state.availableOnly &&
+          !state.vegOnly &&
+          !state.sortBy
+        ) {
+          state.allMenuItems = data.items || [];
+        } else if (state.allMenuItems.length === 0) {
+          const allData = await api.getMenu();
+          state.allMenuItems = allData.items || [];
+        }
       } else if (tabId === 'my-orders') {
         const data = await api.getMyOrders();
         state.myOrders = data.orders || [];
       } else if (tabId === 'public-queue') {
-        const data = await api.getPublicQueue();
+        const requests = [api.getPublicQueue()];
+        if (state.user && state.user.role === 'STUDENT') {
+          requests.push(api.getMyOrders().catch(() => ({ orders: [] })));
+        }
+        const [data, myData] = await Promise.all(requests);
         state.publicQueue = data.queue || [];
         state.publicQueueSummary = data.summary || null;
+        if (myData && Array.isArray(myData.orders)) {
+          const prevReady = state.knownReadyOrderIds;
+          const newlyReady = myData.orders.filter(
+            (o) => o.status === 'READY' && !prevReady.has(o.id)
+          );
+          state.myOrders = myData.orders;
+          myData.orders.forEach((o) => {
+            if (o.status === 'READY') prevReady.add(o.id);
+          });
+          if (newlyReady.length > 0 && prevReady.size > 0) {
+            launchConfetti();
+            showToast(`Order ${newlyReady[0].order_number} is READY for pickup!`);
+          }
+        }
       } else if (tabId === 'staff-queue') {
         const data = await api.getStaffQueue(state.staffStatusFilter);
         state.staffQueue = data.orders || [];
@@ -399,78 +577,199 @@
   }
 
   // Renderers
+  function renderFoodCard(item, stickerLabel = '') {
+    const qtyInCart = state.cart[item.id]?.quantity || 0;
+    const isOut = !item.is_available || item.stock_qty <= 0;
+    const isLow = !isOut && item.stock_qty <= 5;
+    const isVeg = item.is_veg !== 0;
+    const ratingText =
+      item.rating_count > 0 ? `★ ${item.avg_rating} (${item.rating_count})` : '★ New';
+
+    let actionControl = '<span class="tag tag-err">Sold out</span>';
+    if (!isOut) {
+      actionControl =
+        qtyInCart > 0
+          ? `<div class="stepper">
+              <button type="button" data-cart-dec="${item.id}" aria-label="Decrease quantity">-</button>
+              <span>${qtyInCart}</span>
+              <button type="button" data-cart-inc="${item.id}" aria-label="Increase quantity">+</button>
+            </div>`
+          : `<button type="button" class="btn btn-primary btn-xs" data-cart-inc="${item.id}">+ Add</button>`;
+    }
+
+    const lowStockBadge = isLow
+      ? `<span class="tag tag-warn">Only ${item.stock_qty} left</span>`
+      : '';
+
+    return `<article class="plate-card reveal">
+      ${renderPlateMedia(item, { soldOut: isOut, sticker: stickerLabel })}
+      <div class="menu-top">
+        <div class="menu-name-row">
+          <span class="diet-badge ${isVeg ? 'veg' : 'nonveg'}" title="${isVeg ? 'Veg' : 'Non-Veg'}"></span>
+          <h3 class="menu-title">${escapeHtml(item.name)}</h3>
+        </div>
+        <span class="menu-price">${formatMoney(item.price)}</span>
+      </div>
+      <p class="menu-desc" title="${escapeHtml(item.description)}">${escapeHtml(item.description)}</p>
+      <div class="menu-meta">
+        <div>
+          <button type="button" class="link-btn" data-open-reviews="${item.id}" data-item-name="${escapeHtml(item.name)}">
+            ${escapeHtml(ratingText)}
+          </button>
+          ${lowStockBadge}
+        </div>
+        ${actionControl}
+      </div>
+    </article>`;
+  }
+
   function renderHomeView() {
     const quotes = CONFIG.quotes && CONFIG.quotes.length ? CONFIG.quotes : ['Fresh campus food made daily.'];
     const currentQuote = quotes[state.quoteIndex % quotes.length];
-    const available = state.menuItems.filter((i) => i.is_available && i.stock_qty > 0);
-    const sourceItems = available.length > 0 ? available : state.menuItems;
+    const available = state.allMenuItems.filter((i) => i.is_available && i.stock_qty > 0);
+    const sourceItems = available.length > 0 ? available : state.allMenuItems;
     const specials = sourceItems.slice(0, 3);
-    const popular = sourceItems.slice(0, 6);
+    const stickerTags = ['Bestseller', 'Hot Deal', 'New'];
 
-    const specialsHtml = state.isLoading && specials.length === 0
-      ? '<div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div>'
-      : specials.length === 0
-        ? '<div class="card"><p class="muted">Menu items are being prepared. Check back shortly!</p></div>'
-        : specials
-            .map((item) => {
-              return `<article class="special-card reveal">
-                ${renderDishMedia(item)}
-                <div class="special-body">
-                  <div><span class="tag tag-warn">${escapeHtml(item.category)}</span></div>
-                  <h3 class="menu-title" style="margin-top:0.35rem;">${escapeHtml(item.name)}</h3>
-                  <div class="menu-meta" style="margin-top:auto;padding-top:0.5rem;">
-                    <span class="menu-price">${formatMoney(item.price)}</span>
-                    <button type="button" class="btn btn-primary btn-xs" data-go-tab="menu">Order</button>
-                  </div>
-                </div>
-              </article>`;
-            })
-            .join('');
+    const ordersCount = state.healthCounts?.orders ?? state.publicQueue.length;
+    const avgWait = state.publicQueueSummary?.estimatedNewOrderWaitMins || 6;
+    const minMealPrice = sourceItems.length
+      ? Math.min(...sourceItems.map((i) => Number(i.price)))
+      : 20;
 
-    const popularHtml = popular.length === 0
-      ? '<div class="card"><p class="muted">Popular dishes will appear here soon.</p></div>'
-      : popular
-          .map((item) => {
-            const ratingLabel = item.rating_count > 0 ? `★ ${item.avg_rating}` : 'New';
-            return `<article class="carousel-card reveal">
-              ${renderDishMedia(item)}
-              <div class="carousel-body">
-                <div class="menu-top">
-                  <h3 class="menu-title">${escapeHtml(item.name)}</h3>
-                  <span class="tag tag-neutral">${escapeHtml(ratingLabel)}</span>
-                </div>
-                <div class="menu-meta" style="margin-top:0.45rem;">
-                  <span class="menu-price">${formatMoney(item.price)}</span>
-                  <button type="button" class="btn btn-outline btn-xs" data-go-tab="menu">View</button>
-                </div>
-              </div>
-            </article>`;
-          })
-          .join('');
+    // Meal of the Day combo items (e.g. Masala Dosa + Filter Coffee, or first two available)
+    const comboItemA =
+      sourceItems.find((i) => i.name.toLowerCase().includes('dosa')) || sourceItems[0];
+    const comboItemB =
+      sourceItems.find((i) => i.name.toLowerCase().includes('coffee') || i.name.toLowerCase().includes('chai')) ||
+      sourceItems[1];
+    const comboBannerHtml =
+      comboItemA && comboItemB
+        ? `<section class="combo-banner reveal">
+            <span class="combo-save-badge">SAVE ₹14</span>
+            <div>
+              <span class="tag tag-neutral">Meal of the Day</span>
+              <h2 class="section-title" style="margin-top:0.35rem;">${escapeHtml(comboItemA.name)} + ${escapeHtml(comboItemB.name)}</h2>
+              <p style="font-weight:600;margin-top:0.2rem;">Campus favourite combo &middot; Fresh &amp; ready fast (${formatMoney(Number(comboItemA.price) + Number(comboItemB.price))})</p>
+            </div>
+            <button type="button" id="grab-combo-btn" class="btn btn-purple btn-lg" data-combo-ids="${comboItemA.id},${comboItemB.id}">
+              Grab the combo
+            </button>
+          </section>`
+        : '';
+
+    const specialsHtml =
+      state.isLoading && specials.length === 0
+        ? '<div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div>'
+        : specials.length === 0
+          ? '<div class="card"><p class="muted">Menu items are being prepared. Check back shortly!</p></div>'
+          : specials.map((item, idx) => renderFoodCard(item, stickerTags[idx % stickerTags.length])).join('');
+
+    const spunHtml = state.spunItem
+      ? `<div class="spin-result-card">
+          <div>
+            <span class="tag tag-ok">Your Lucky Pick!</span>
+            <h3 class="menu-title" style="margin-top:0.25rem;">${escapeHtml(state.spunItem.name)} — ${formatMoney(state.spunItem.price)}</h3>
+            <p class="muted">${escapeHtml(state.spunItem.description)}</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" data-cart-inc="${state.spunItem.id}">Add to Cart</button>
+        </div>`
+      : '';
 
     const secondaryCta = state.user
-      ? `<button type="button" class="btn btn-ghost-light btn-lg" data-go-tab="my-orders">My Orders</button>`
-      : `<button type="button" id="hero-signin-btn" class="btn btn-ghost-light btn-lg">Sign In</button>`;
+      ? `<button type="button" class="btn btn-mango btn-lg" data-go-tab="my-orders">My Orders</button>`
+      : `<button type="button" id="hero-signin-btn" class="btn btn-mango btn-lg">Sign In</button>`;
+
+    const marqueeUnit = `${escapeHtml(CONFIG.marqueeText || 'Hot Chai · Fresh Dosa · Quick Pickup · Samosa Time')} &nbsp;&bull;&nbsp; `;
 
     viewRoot.innerHTML = `
       <section class="hero-banner reveal">
-        <div class="hero-pattern" aria-hidden="true"></div>
-        <div class="hero-inner">
-          <div class="hero-kicker">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 7v5l3 2" />
-            </svg>
-            <span>${escapeHtml(CONFIG.brandName)} &middot; ${escapeHtml(CONFIG.timings)}</span>
+        <div class="hero-layout">
+          <div>
+            <div class="hero-kicker">
+              <span>${escapeHtml(CONFIG.brandName)} &middot; ${escapeHtml(CONFIG.timings)}</span>
+            </div>
+            <h1 class="hero-headline">Fresh Campus Meals, Zero Counter Chaos.</h1>
+            <p id="hero-quote" class="hero-quote quote-fade">&ldquo;${escapeHtml(currentQuote)}&rdquo;</p>
+            <div class="hero-cta-row">
+              <button type="button" class="btn btn-mint btn-lg" data-go-tab="menu">Order Now</button>
+              ${secondaryCta}
+            </div>
           </div>
-          <h1 class="hero-headline">Fresh Campus Meals, Zero Counter Chaos.</h1>
-          <p id="hero-quote" class="hero-quote quote-fade">&ldquo;${escapeHtml(currentQuote)}&rdquo;</p>
-          <div class="hero-cta-row">
-            <button type="button" class="btn btn-primary btn-lg" data-go-tab="menu">Order Now</button>
-            ${secondaryCta}
+
+          <div class="hero-float-stage" aria-hidden="true">
+            <div class="float-food-item float-food-1">
+              <div class="chai-steam"><span></span><span></span><span></span></div>
+              <img class="float-cutout" src="/images/masala-chai.jpg" alt="" />
+              <span class="float-tag">Hot Chai</span>
+            </div>
+            <div class="float-food-item float-food-2">
+              <img class="float-cutout" src="/images/masala-dosa.jpg" alt="" />
+              <span class="float-tag">Masala Dosa</span>
+            </div>
+            <div class="float-food-item float-food-3">
+              <img class="float-cutout" src="/images/veg-grilled-sandwich.jpg" alt="" />
+              <span class="float-tag">Grill &amp; Bite</span>
+            </div>
+            <div class="float-food-item float-food-4">
+              <img class="float-cutout" src="/images/samosa.jpg" alt="" />
+              <span class="float-tag">Samosa</span>
+            </div>
           </div>
         </div>
       </section>
+
+      <div class="marquee-ribbon" aria-hidden="true">
+        <div class="marquee-track">
+          <span class="marquee-chunk">${marqueeUnit}${marqueeUnit}${marqueeUnit}${marqueeUnit}</span>
+          <span class="marquee-chunk">${marqueeUnit}${marqueeUnit}${marqueeUnit}${marqueeUnit}</span>
+        </div>
+      </div>
+
+      <section class="home-stats-row reveal">
+        <div class="home-stat-pill">
+          <strong>${ordersCount}</strong>
+          <span>Orders today</span>
+        </div>
+        <div class="home-stat-pill">
+          <strong>~${avgWait} mins</strong>
+          <span>Average wait</span>
+        </div>
+        <div class="home-stat-pill">
+          <strong>From ₹${Number.isInteger(minMealPrice) ? minMealPrice : minMealPrice.toFixed(0)}</strong>
+          <span>Fresh dishes</span>
+        </div>
+      </section>
+
+      <section class="reveal">
+        <div class="section-header">
+          <h2 class="section-title">What are you craving?</h2>
+        </div>
+        <div class="cat-orbit-row">
+          <button type="button" class="cat-orbit-btn" data-cat-jump="Breakfast">
+            <span class="cat-circle cat-bg-breakfast" aria-hidden="true">🥞</span>
+            <span>Breakfast</span>
+          </button>
+          <button type="button" class="cat-orbit-btn" data-cat-jump="Meals">
+            <span class="cat-circle cat-bg-meals" aria-hidden="true">🍛</span>
+            <span>Meals</span>
+          </button>
+          <button type="button" class="cat-orbit-btn" data-cat-jump="Snacks">
+            <span class="cat-circle cat-bg-snacks" aria-hidden="true">🥟</span>
+            <span>Snacks</span>
+          </button>
+          <button type="button" class="cat-orbit-btn" data-cat-jump="Beverages">
+            <span class="cat-circle cat-bg-drinks" aria-hidden="true">☕</span>
+            <span>Drinks</span>
+          </button>
+          <button type="button" class="cat-orbit-btn" data-cat-jump="All">
+            <span class="cat-circle cat-bg-all" aria-hidden="true">🍽️</span>
+            <span>All</span>
+          </button>
+        </div>
+      </section>
+
+      ${comboBannerHtml}
 
       <section class="reveal">
         <div class="section-header">
@@ -480,121 +779,162 @@
         <div class="special-strip">${specialsHtml}</div>
       </section>
 
-      <section class="reveal">
-        <div class="section-header">
-          <h2 class="section-title">Popular right now</h2>
-          <span class="muted">Swipe to explore</span>
+      <section class="spin-box reveal">
+        <div>
+          <h2 class="section-title">Can't decide what to eat?</h2>
+          <p style="color:#ffedd5;margin-top:0.2rem;">Let the canteen wheel pick a fresh dish for you!</p>
         </div>
-        <div class="carousel-track">${popularHtml}</div>
+        <button type="button" id="spin-dish-btn" class="btn btn-mango btn-lg">🎲 Spin &amp; Pick!</button>
       </section>
+      ${spunHtml ? `<div style="margin-top:-0.8rem;margin-bottom:1.4rem;">${spunHtml}</div>` : ''}
 
       <section class="reveal">
         <div class="section-header">
-          <h2 class="section-title">How it works</h2>
+          <h2 class="section-title">Campus Love</h2>
         </div>
-        <div class="steps-grid">
-          <article class="step-card">
-            <div class="step-badge">01</div>
-            <h3 class="menu-title">Choose</h3>
-            <p class="muted" style="margin-top:0.25rem;">Browse hot breakfast, meals, snacks, and fresh beverages with live stock.</p>
+        <div class="reviews-grid">
+          <article class="review-tilt-card review-tilt-1">
+            <div>★★★★★</div>
+            <p style="font-weight:700;margin:0.35rem 0;">"Pre-ordering Masala Dosa between labs saves my whole 15-minute break!"</p>
+            <span class="muted" style="color:#181024;">— CSE 3rd Year</span>
           </article>
-          <article class="step-card">
-            <div class="step-badge">02</div>
-            <h3 class="menu-title">Order</h3>
-            <p class="muted" style="margin-top:0.25rem;">Pick Dine in, Takeaway, or Pre-order a pickup slot and get your token.</p>
+          <article class="review-tilt-card review-tilt-2">
+            <div>★★★★★</div>
+            <p style="font-weight:700;margin:0.35rem 0;">"Live Board shows right when my Filter Coffee is ready. Zero crowding."</p>
+            <span class="muted" style="color:#181024;">— ECE 2nd Year</span>
           </article>
-          <article class="step-card">
-            <div class="step-badge">03</div>
-            <h3 class="menu-title">Pick up</h3>
-            <p class="muted" style="margin-top:0.25rem;">Watch the live kitchen board and collect your order the moment it's Ready.</p>
+          <article class="review-tilt-card review-tilt-3">
+            <div>★★★★★</div>
+            <p style="font-weight:700;margin:0.35rem 0;">"Samosa plate + Masala Chai combo is unbeatable after afternoon classes."</p>
+            <span class="muted" style="color:#181024;">— ISE 4th Year</span>
           </article>
         </div>
       </section>
 
-      <footer class="home-footer reveal">
-        <div>
-          <strong>${escapeHtml(CONFIG.brandName)}</strong>
-          <p class="subtitle">${escapeHtml(CONFIG.location)}</p>
-        </div>
-        <div>
-          <strong>Canteen Timings</strong>
-          <p class="subtitle">${escapeHtml(CONFIG.timings)}</p>
-        </div>
-        <div class="action-row" style="margin-top:0;">
-          <button type="button" class="btn btn-primary btn-sm" data-go-tab="menu">Browse Menu</button>
-          <button type="button" class="btn btn-ghost-light btn-sm" data-go-tab="public-queue">Live Board</button>
-        </div>
-      </footer>
+      <div class="wavy-footer-wrap">
+        <svg class="wave-svg" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0,36 C180,108 360,0 600,48 C840,96 1020,12 1200,48 L1200,120 L0,120 Z" fill="#181024"></path>
+        </svg>
+        <footer class="home-footer">
+          <div>
+            <strong style="font-size:1.08rem;">${escapeHtml(CONFIG.brandName)}</strong>
+            <p class="subtitle">${escapeHtml(CONFIG.location)}</p>
+          </div>
+          <div>
+            <strong>Canteen Timings</strong>
+            <p class="subtitle">${escapeHtml(CONFIG.timings)}</p>
+          </div>
+          <div class="action-row" style="margin-top:0;">
+            <button type="button" class="btn btn-mango btn-sm" data-go-tab="menu">Browse Menu</button>
+            <button type="button" class="btn btn-mint btn-sm" data-go-tab="public-queue">Live Board</button>
+          </div>
+        </footer>
+      </div>
     `;
   }
 
+  function getCategoryIcon(category) {
+    const c = String(category || '').toLowerCase();
+    if (c === 'all') {
+      return '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>';
+    }
+    if (c === 'breakfast') {
+      return '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="13" r="6"/><path d="M5 19h14"/></svg>';
+    }
+    if (c === 'meals') {
+      return '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 11h16a8 8 0 0 1-16 0Z"/><path d="M7 19h10"/></svg>';
+    }
+    if (c === 'snacks') {
+      return '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 4 4 19h16L12 4Z"/></svg>';
+    }
+    if (c === 'beverages') {
+      return '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 8h11v7a5 5 0 0 1-11 0V8Z"/><path d="M16 10h2a2 2 0 0 1 0 4h-2"/></svg>';
+    }
+    return '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6c0 4 6 12 6 12s6-8 6-12a6 6 0 0 0-6-6Z"/></svg>';
+  }
+
   function renderMenuView() {
-    const cats = ['All', ...state.categories];
-    const chipsHtml = cats
+    const standardCats = ['All', 'Breakfast', 'Meals', 'Snacks', 'Beverages', 'Desserts'];
+    const mergedCats = [...standardCats];
+    for (const c of state.categories) {
+      if (!mergedCats.includes(c)) mergedCats.push(c);
+    }
+
+    const chipsHtml = mergedCats
       .map(
         (c) =>
-          `<button type="button" class="chip ${state.selectedCategory === c ? 'active' : ''}" data-cat="${escapeHtml(c)}">${escapeHtml(c)}</button>`
+          `<button type="button" class="chip ${state.selectedCategory === c ? 'active' : ''}" data-cat="${escapeHtml(c)}">${getCategoryIcon(c)}<span>${escapeHtml(c)}</span></button>`
       )
       .join('');
 
-    const cardsHtml =
-      state.isLoading && state.menuItems.length === 0
-        ? '<div class="menu-grid"><div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div></div>'
-        : state.menuItems.length === 0
-          ? `<div class="card"><p class="muted">No dishes match your filter right now. Try clearing your search or category.</p></div>`
-          : `<div class="menu-grid">${state.menuItems
-            .map((item) => {
-              const qtyInCart = state.cart[item.id]?.quantity || 0;
-              const isOut = !item.is_available || item.stock_qty <= 0;
-              const stockClass = isOut ? 'tag-err' : item.stock_qty <= 5 ? 'tag-warn' : 'tag-ok';
-              const stockLabel = isOut ? 'Sold Out' : `${item.stock_qty} left`;
-              const ratingText =
-                item.rating_count > 0 ? `★ ${item.avg_rating} (${item.rating_count})` : 'New';
+    const greeting = state.user
+      ? `Hey ${escapeHtml(state.user.name.split(' ')[0])}! Ready to order something delicious?`
+      : 'Freshly cooked campus dishes, ready when you are.';
 
-              let actionHtml = '';
-              if (isOut) {
-                actionHtml = `<button class="btn btn-outline btn-xs" disabled>Unavailable</button>`;
-              } else if (qtyInCart > 0) {
-                actionHtml = `<div class="stepper">
-                  <button type="button" data-cart-dec="${item.id}" aria-label="Decrease quantity">-</button>
-                  <span>${qtyInCart}</span>
-                  <button type="button" data-cart-inc="${item.id}" aria-label="Increase quantity">+</button>
-                </div>`;
-              } else {
-                actionHtml = `<button type="button" class="btn btn-primary btn-xs" data-cart-inc="${item.id}">+ Add</button>`;
-              }
+    const isUnfilteredOverview =
+      state.selectedCategory === 'All' &&
+      !state.searchQuery &&
+      !state.availableOnly &&
+      !state.vegOnly &&
+      !state.sortBy;
 
-              return `<article class="menu-card">
-                ${renderDishMedia(item)}
-                <div class="menu-body">
-                  <div class="menu-top">
-                    <h3 class="menu-title">${escapeHtml(item.name)}</h3>
-                    <span class="menu-price">${formatMoney(item.price)}</span>
-                  </div>
-                  <p class="menu-desc">${escapeHtml(item.description)}</p>
-                  <div class="menu-meta" style="margin-top:auto;">
-                    <div>
-                      <span class="tag ${stockClass}">${stockLabel}</span>
-                      <button type="button" class="link-btn" data-open-reviews="${item.id}" data-item-name="${escapeHtml(item.name)}">
-                        ${escapeHtml(ratingText)}
-                      </button>
-                    </div>
-                    ${actionHtml}
-                  </div>
-                </div>
-              </article>`;
-            })
-            .join('')}</div>`;
+    let menuContentHtml = '';
+    if (state.isLoading && state.menuItems.length === 0) {
+      menuContentHtml =
+        '<div class="menu-grid"><div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div></div>';
+    } else if (state.menuItems.length === 0) {
+      menuContentHtml = `<div class="card" style="text-align:center;padding:1.5rem;">
+        <h3 class="menu-title" style="margin-bottom:0.35rem;">No dishes found</h3>
+        <p class="muted" style="margin-bottom:0.85rem;">Nothing matched your current search or filter settings.</p>
+        <button type="button" id="reset-menu-filters-btn" class="btn btn-primary btn-sm">Show All Dishes</button>
+      </div>`;
+    } else if (isUnfilteredOverview) {
+      const grouped = new Map();
+      for (const item of state.menuItems) {
+        const list = grouped.get(item.category) || [];
+        list.push(item);
+        grouped.set(item.category, list);
+      }
+      menuContentHtml = Array.from(grouped.entries())
+        .map(
+          ([cat, list]) => `<section class="menu-section">
+            <div class="section-header">
+              <h2 class="section-title">${escapeHtml(cat)} (${list.length})</h2>
+            </div>
+            <div class="menu-grid">${list.map((it) => renderFoodCard(it)).join('')}</div>
+          </section>`
+        )
+        .join('');
+    } else {
+      menuContentHtml = `<section class="menu-section">
+        <div class="section-header">
+          <h2 class="section-title">${escapeHtml(state.selectedCategory === 'All' ? 'Matching Dishes' : state.selectedCategory)} (${state.menuItems.length})</h2>
+        </div>
+        <div class="menu-grid">${state.menuItems.map((it) => renderFoodCard(it)).join('')}</div>
+      </section>`;
+    }
 
     viewRoot.innerHTML = `
-      <div class="filter-bar">
-        <div class="inline-edit-row">
-          <input id="menu-search-input" type="search" style="flex:1;min-width:180px;" placeholder="Search dosa, chai, thali..." value="${escapeHtml(state.searchQuery)}" />
-          <button type="button" id="toggle-available-btn" class="chip ${state.availableOnly ? 'active' : ''}">In Stock Only</button>
+      <div class="card" style="padding:0.9rem 1rem;">
+        <p style="font-weight:700;margin-bottom:0.6rem;">${greeting}</p>
+        <div class="filter-bar" style="margin-bottom:0;">
+          <div class="chip-row">${chipsHtml}</div>
+          <div class="menu-controls-row">
+            <button type="button" id="toggle-veg-btn" class="chip chip-veg ${state.vegOnly ? 'active' : ''}">
+              <span class="diet-badge veg" aria-hidden="true"></span>
+              <span>Veg only</span>
+            </button>
+            <button type="button" id="toggle-available-btn" class="chip ${state.availableOnly ? 'active' : ''}">In stock only</button>
+            <select id="menu-sort-select" class="sort-select" aria-label="Sort menu items">
+              <option value="" ${state.sortBy === '' ? 'selected' : ''}>Sort: Default</option>
+              <option value="price_asc" ${state.sortBy === 'price_asc' ? 'selected' : ''}>Price: Low to High</option>
+              <option value="price_desc" ${state.sortBy === 'price_desc' ? 'selected' : ''}>Price: High to Low</option>
+              <option value="rating_desc" ${state.sortBy === 'rating_desc' ? 'selected' : ''}>Top Rated</option>
+            </select>
+          </div>
         </div>
-        <div class="chip-row">${chipsHtml}</div>
       </div>
-      ${cardsHtml}
+      ${menuContentHtml}
     `;
   }
 
@@ -672,19 +1012,58 @@
       .join('');
   }
 
+  function renderOrderTracker(order) {
+    if (!order || order.status === 'CANCELLED') return '';
+    const steps = [
+      { key: 'PLACED', label: 'Ordered' },
+      { key: 'PREPARING', label: 'Cooking' },
+      { key: 'READY', label: 'Ready' },
+      { key: 'COMPLETED', label: 'Picked up' },
+    ];
+    const currentIndex = steps.findIndex((s) => s.key === order.status);
+
+    return `
+      <section class="card">
+        <div class="card-header-row">
+          <h2>Your Order Tracker · ${escapeHtml(order.order_number)}</h2>
+          <span class="tag ${statusTagClass(order.status)}">${escapeHtml(order.status)}</span>
+        </div>
+        <div class="tracker-stepper">
+          ${steps
+            .map((step, idx) => {
+              const cls =
+                idx < currentIndex
+                  ? 'is-done'
+                  : idx === currentIndex
+                    ? 'is-current'
+                    : '';
+              return `<div class="tracker-step ${cls}">${escapeHtml(step.label)}</div>`;
+            })
+            .join('')}
+        </div>
+      </section>
+    `;
+  }
+
   function renderPublicQueueView() {
     const ready = state.publicQueue.filter((o) => o.status === 'READY');
-    const preparing = state.publicQueue.filter((o) => o.status === 'PREPARING');
-    const placed = state.publicQueue.filter((o) => o.status === 'PLACED');
+    const cooking = state.publicQueue.filter((o) => o.status === 'PLACED' || o.status === 'PREPARING');
+    const myOrderNumbers = new Set((state.myOrders || []).map((o) => o.order_number));
+    const latestTrackableOrder = (state.myOrders || []).find((o) => o.status !== 'CANCELLED') || null;
 
-    const renderList = (list, cls) =>
+    const renderList = (list, cardClass, label) =>
       list.length === 0
-        ? `<p class="muted">None right now</p>`
+        ? `<p class="muted" style="margin-top:0.4rem;">None right now</p>`
         : `<div class="token-grid">${list
-            .map(
-              (o) =>
-                `<div class="token-pill ${cls}">${escapeHtml(o.order_number)}<div class="helper-note">${escapeHtml(o.order_type)}${o.pickup_time ? ' · ' + escapeHtml(o.pickup_time) : ''}${o.estimated_wait_mins ? ' · ~' + o.estimated_wait_mins + 'm' : ''}</div></div>`
-            )
+            .map((o) => {
+              const isMine = myOrderNumbers.has(o.order_number);
+              return `<div class="token-card ${cardClass} ${isMine ? 'token-card-mine' : ''}">
+                ${isMine ? '<div class="tag tag-info" style="margin-bottom:0.25rem;">YOUR ORDER</div>' : ''}
+                <div class="token-number-lg">${escapeHtml(o.order_number)}</div>
+                <div style="font-size:0.78rem;font-weight:800;margin-top:0.2rem;">${escapeHtml(label)}</div>
+                <div class="helper-note" style="color:#181024;">${escapeHtml(o.order_type)}${o.pickup_time ? ' · ' + escapeHtml(o.pickup_time) : ''}${o.estimated_wait_mins ? ' · ~' + o.estimated_wait_mins + 'm' : ''}</div>
+              </div>`;
+            })
             .join('')}</div>`;
 
     const estBanner = state.publicQueueSummary
@@ -692,25 +1071,22 @@
       : '';
 
     viewRoot.innerHTML = `
+      ${renderOrderTracker(latestTrackableOrder)}
       <div class="card">
         <div class="card-header-row">
           <h2>Live Canteen Queue Board</h2>
           <button type="button" class="btn btn-outline btn-xs" id="refresh-queue-btn">Refresh</button>
         </div>
-        <p class="muted">Auto-refreshes every 10 seconds. Collect your order when your token moves to READY.${estBanner}</p>
+        <p class="muted">Auto-refreshes every 10 seconds. Collect your order when your token turns green Ready!${estBanner}</p>
       </div>
       <div class="queue-board-grid">
         <section class="card">
-          <h2>Ready for Pickup (${ready.length})</h2>
-          ${renderList(ready, 'token-ready')}
+          <h2>Ready (${ready.length})</h2>
+          ${renderList(ready, 'token-card-ready', 'Ready')}
         </section>
         <section class="card">
-          <h2>Preparing (${preparing.length})</h2>
-          ${renderList(preparing, 'token-preparing')}
-        </section>
-        <section class="card">
-          <h2>In Queue (${placed.length})</h2>
-          ${renderList(placed, '')}
+          <h2>Cooking (${cooking.length})</h2>
+          ${renderList(cooking, 'token-card-cooking', 'Cooking')}
         </section>
       </div>
     `;
@@ -884,11 +1260,19 @@
               <input name="stock_qty" type="number" min="0" max="10000" required value="${editingItem ? editingItem.stock_qty : 20}" />
             </label>
           </div>
+          <div class="grid-2">
+            <label>Dietary Type
+              <select name="is_veg">
+                <option value="1" ${!editingItem || editingItem.is_veg !== 0 ? 'selected' : ''}>Veg</option>
+                <option value="0" ${editingItem && editingItem.is_veg === 0 ? 'selected' : ''}>Non-Veg</option>
+              </select>
+            </label>
+            <label>Image URL (optional)
+              <input name="image_url" type="text" maxlength="255" placeholder="/images/dish-name.jpg" value="${escapeHtml(editingItem?.image_url || '')}" />
+            </label>
+          </div>
           <label>Description
             <input name="description" type="text" maxlength="300" value="${escapeHtml(editingItem?.description || '')}" />
-          </label>
-          <label>Image URL (optional)
-            <input name="image_url" type="text" maxlength="255" placeholder="/images/dish-name.jpg" value="${escapeHtml(editingItem?.image_url || '')}" />
           </label>
           <div class="action-row">
             <button type="submit" class="btn btn-primary btn-sm">${editingItem ? 'Update Item' : 'Create Item'}</button>
@@ -1150,7 +1534,40 @@
     if (btn) switchTab(btn.dataset.tab);
   });
 
-  openCheckoutBtn.addEventListener('click', openCheckoutModal);
+  if (floatingCartBtn) {
+    floatingCartBtn.addEventListener('click', openCheckoutModal);
+  }
+  if (mobileBottomNav) {
+    mobileBottomNav.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mob-tab]');
+      if (btn) switchTab(btn.dataset.mobTab);
+    });
+  }
+  if (checkoutItemsList) {
+    checkoutItemsList.addEventListener('click', (e) => {
+      const incBtn = e.target.closest('[data-drawer-inc]');
+      if (incBtn) {
+        adjustCart(Number(incBtn.dataset.drawerInc), 1);
+        return;
+      }
+      const decBtn = e.target.closest('[data-drawer-dec]');
+      if (decBtn) {
+        adjustCart(Number(decBtn.dataset.drawerDec), -1);
+      }
+    });
+  }
+  if (topCartBtn) {
+    topCartBtn.addEventListener('click', () => {
+      if (getCartEntries().length === 0) {
+        showToast('Your cart is empty — add items from the menu!');
+        if (state.activeTab !== 'menu' && (!state.user || state.user.role === 'STUDENT')) {
+          switchTab('menu');
+        }
+        return;
+      }
+      openCheckoutModal();
+    });
+  }
   checkoutCloseBtn.addEventListener('click', () => checkoutModal.classList.add('hidden'));
 
   checkoutOrderType.addEventListener('change', () => {
@@ -1183,6 +1600,7 @@
       state.cart = {};
       checkoutModal.classList.add('hidden');
       checkoutForm.reset();
+      launchConfetti();
       showToast(`Order ${data.order.order_number} placed! Server total: ${formatMoney(data.order.subtotal)}`);
       await switchTab('my-orders');
     } catch (err) {
@@ -1292,8 +1710,63 @@
       return;
     }
 
+    const catJumpBtn = e.target.closest('[data-cat-jump]');
+    if (catJumpBtn) {
+      state.selectedCategory = catJumpBtn.dataset.catJump;
+      await switchTab('menu');
+      return;
+    }
+
+    const comboBtn = e.target.closest('#grab-combo-btn');
+    if (comboBtn) {
+      const ids = String(comboBtn.dataset.comboIds || '')
+        .split(',')
+        .map((n) => Number(n))
+        .filter((n) => Number.isInteger(n) && n > 0);
+      for (const id of ids) {
+        adjustCart(id, 1);
+      }
+      if (getCartEntries().length > 0) {
+        openCheckoutModal();
+      }
+      return;
+    }
+
+    if (e.target.closest('#spin-dish-btn')) {
+      const avail = state.allMenuItems.filter((i) => i.is_available && i.stock_qty > 0);
+      const pool = avail.length > 0 ? avail : state.allMenuItems;
+      if (pool.length === 0) {
+        showToast('No dishes available to pick right now', true);
+        return;
+      }
+      state.spunItem = pool[Math.floor(Math.random() * pool.length)];
+      launchConfetti();
+      showToast(`Picked for you: ${state.spunItem.name}!`);
+      renderActiveTab();
+      return;
+    }
+
+    if (e.target.closest('#toggle-veg-btn')) {
+      state.vegOnly = !state.vegOnly;
+      await loadTabData('menu');
+      renderActiveTab();
+      return;
+    }
+
     if (e.target.closest('#toggle-available-btn')) {
       state.availableOnly = !state.availableOnly;
+      await loadTabData('menu');
+      renderActiveTab();
+      return;
+    }
+
+    if (e.target.closest('#reset-menu-filters-btn')) {
+      state.selectedCategory = 'All';
+      state.searchQuery = '';
+      state.vegOnly = false;
+      state.availableOnly = false;
+      state.sortBy = '';
+      if (topSearchInput) topSearchInput.value = '';
       await loadTabData('menu');
       renderActiveTab();
       return;
@@ -1480,19 +1953,26 @@
   });
 
   let searchTimer = null;
-  viewRoot.addEventListener('input', (e) => {
-    if (e.target.id === 'menu-search-input') {
+  if (topSearchInput) {
+    topSearchInput.addEventListener('input', (e) => {
       state.searchQuery = e.target.value;
       clearTimeout(searchTimer);
       searchTimer = setTimeout(async () => {
+        if (state.activeTab !== 'menu') {
+          state.activeTab = 'menu';
+          updateHeaderAndNav();
+        }
         await loadTabData('menu');
         renderActiveTab();
-        const input = document.getElementById('menu-search-input');
-        if (input) {
-          input.focus();
-          input.setSelectionRange(input.value.length, input.value.length);
-        }
       }, 220);
+    });
+  }
+
+  viewRoot.addEventListener('change', async (e) => {
+    if (e.target.id === 'menu-sort-select') {
+      state.sortBy = e.target.value;
+      await loadTabData('menu');
+      renderActiveTab();
     }
   });
 
@@ -1538,6 +2018,7 @@
         category: f.category.value.trim(),
         price: Number(f.price.value),
         stock_qty: Number(f.stock_qty.value),
+        is_veg: Number(f.is_veg.value) === 1,
         description: f.description.value.trim(),
         image_url: f.image_url.value.trim(),
       };
@@ -1598,6 +2079,7 @@
     if (splashBrand) splashBrand.textContent = CONFIG.brandName;
     if (headerBrandName) headerBrandName.textContent = CONFIG.brandName;
     if (headerBrandSub) headerBrandSub.textContent = CONFIG.tagline;
+    if (locationChipText) locationChipText.textContent = `${CONFIG.location.split('·')[0].trim()} · 8 AM–6 PM`;
     const authTitleEl = document.getElementById('auth-title');
     if (authTitleEl) authTitleEl.textContent = `Sign In to ${CONFIG.brandName}`;
   }
@@ -1663,7 +2145,10 @@
 
   // Boot sequence
   (async function boot() {
+    initTheme();
     syncBrandText();
+    updateOpenStatus();
+    setInterval(updateOpenStatus, 60000);
     await checkHealth();
     await restoreSession();
     updateHeaderAndNav();

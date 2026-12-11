@@ -6,48 +6,102 @@
   <title>DSATM CANTEEN</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
 <body>
+  <!-- Decorative Background Blobs & Food Doodles -->
+  <div class="bg-decor" aria-hidden="true">
+    <div class="bg-blob bg-blob-1"></div>
+    <div class="bg-blob bg-blob-2"></div>
+    <div class="bg-blob bg-blob-3"></div>
+    <!-- Subtle Spoon, Chili & Tea Cup Doodles -->
+    <svg class="doodle doodle-1" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3">
+      <ellipse cx="32" cy="18" rx="10" ry="14" />
+      <path d="M32 32v26" stroke-linecap="round" />
+    </svg>
+    <svg class="doodle doodle-2" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3">
+      <path d="M16 26h26v14a13 13 0 0 1-26 0V26Z" />
+      <path d="M42 30h6a5 5 0 0 1 0 10h-6" />
+      <path d="M23 16c0-4 3-5 3-8M33 16c0-4 3-5 3-8" stroke-linecap="round" />
+    </svg>
+    <svg class="doodle doodle-3" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3">
+      <path d="M44 16c-2 16-12 28-28 32 4-14 14-24 28-32Z" />
+      <path d="M44 16c2-4 5-6 8-6" stroke-linecap="round" />
+    </svg>
+  </div>
+
+  <!-- Confetti Burst Layer -->
+  <div id="confetti-layer" class="confetti-layer" aria-hidden="true"></div>
+
   <!-- Session Welcome Splash (shown once per browser session) -->
   <div id="session-splash" class="splash-overlay hidden" role="dialog" aria-label="Welcome to DSATM CANTEEN">
     <div class="splash-pattern" aria-hidden="true"></div>
     <div class="splash-content">
       <div class="brand-emblem brand-emblem-lg" aria-hidden="true">
         <svg viewBox="0 0 48 48" width="44" height="44" fill="none">
-          <circle cx="24" cy="24" r="22" fill="#ea580c" />
-          <path d="M14 27h20a10 10 0 0 1-20 0Z" fill="#ffffff" />
-          <path d="M19 19c0-2 1.5-3 1.5-4.5M24 18c0-2 1.5-3 1.5-4.5M29 19c0-2 1.5-3 1.5-4.5" stroke="#fed7aa" stroke-width="2" stroke-linecap="round" />
+          <circle cx="24" cy="24" r="22" fill="#ffb300" />
+          <path d="M14 27h20a10 10 0 0 1-20 0Z" fill="#181024" />
+          <path d="M19 19c0-2 1.5-3 1.5-4.5M24 18c0-2 1.5-3 1.5-4.5M29 19c0-2 1.5-3 1.5-4.5" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" />
         </svg>
       </div>
       <h1 id="splash-brand" class="splash-title">DSATM CANTEEN</h1>
       <p id="splash-quote" class="splash-quote"></p>
-      <button id="splash-start-btn" class="btn btn-primary btn-lg" type="button">Get Started</button>
+      <button id="splash-start-btn" class="btn btn-mango btn-lg" type="button">Get Started</button>
     </div>
   </div>
 
   <header class="topbar">
     <div class="container topbar-inner">
-      <button id="brand-home-btn" class="brand-wrap brand-btn" type="button" aria-label="Go to Home">
-        <span class="brand-emblem" aria-hidden="true">
-          <svg viewBox="0 0 48 48" width="32" height="32" fill="none">
-            <circle cx="24" cy="24" r="22" fill="#ea580c" />
-            <path d="M14 27h20a10 10 0 0 1-20 0Z" fill="#ffffff" />
-            <path d="M19 19c0-2 1.5-3 1.5-4.5M24 18c0-2 1.5-3 1.5-4.5M29 19c0-2 1.5-3 1.5-4.5" stroke="#fed7aa" stroke-width="2" stroke-linecap="round" />
-          </svg>
+      <div class="topbar-left">
+        <button id="brand-home-btn" class="brand-wrap brand-btn" type="button" aria-label="Go to Home">
+          <span class="brand-emblem" aria-hidden="true">
+            <svg viewBox="0 0 48 48" width="34" height="34" fill="none">
+              <circle cx="24" cy="24" r="21" fill="#ffb300" stroke="#181024" stroke-width="2.5" />
+              <path d="M14 27h20a10 10 0 0 1-20 0Z" fill="#181024" />
+              <path d="M19 19c0-2 1.5-3 1.5-4.5M24 18c0-2 1.5-3 1.5-4.5M29 19c0-2 1.5-3 1.5-4.5" stroke="#ff3d7f" stroke-width="2.4" stroke-linecap="round" />
+            </svg>
+          </span>
+          <div>
+            <span id="header-brand-name" class="brand-title">DSATM CANTEEN</span>
+            <p id="header-brand-sub" class="subtitle">Fresh Campus Food &amp; Express Pickup</p>
+          </div>
+        </button>
+
+        <span id="location-chip" class="location-chip" title="Campus Canteen Hours">
+          <span id="open-status-badge" class="open-status-pill">Open</span>
+          <span id="location-chip-text">Mon–Sat · 8 AM–6 PM</span>
         </span>
-        <div>
-          <span id="header-brand-name" class="brand-title">DSATM CANTEEN</span>
-          <p id="header-brand-sub" class="subtitle">Fresh Campus Food &amp; Express Pickup</p>
-        </div>
-      </button>
+      </div>
+
+      <div class="topbar-search-wrap">
+        <svg class="topbar-search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.5-3.5" />
+        </svg>
+        <input id="top-search-input" class="topbar-search" type="search" placeholder="Search dosa, chai, samosa..." aria-label="Search menu dishes" />
+      </div>
 
       <div class="topbar-actions">
-        <span id="health-pill" class="health-pill health-loading">Checking...</span>
+        <span id="health-pill" class="health-pill health-loading">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span id="health-pill-text">Checking...</span>
+        </span>
+        <button id="theme-toggle-btn" class="icon-chunky-btn" type="button" aria-label="Toggle dark mode" title="Toggle dark mode">
+          <span id="theme-icon">🌙</span>
+        </button>
+        <button id="top-cart-btn" class="icon-chunky-btn cart-icon-btn" type="button" aria-label="View cart">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true">
+            <path d="M6 6h15l-1.5 9h-12z" />
+            <path d="M6 6 5 3H2" />
+            <circle cx="9" cy="20" r="1.5" />
+            <circle cx="18" cy="20" r="1.5" />
+          </svg>
+          <span id="top-cart-badge" class="cart-badge hidden">0</span>
+        </button>
         <button id="user-chip" class="user-chip hidden" type="button" title="Account &amp; Password"></button>
-        <button id="change-pw-btn" class="btn btn-sm btn-ghost-light hidden" type="button">Password</button>
-        <button id="auth-toggle-btn" class="btn btn-sm btn-light" type="button">Sign In</button>
+        <button id="change-pw-btn" class="btn btn-sm btn-outline hidden" type="button">Password</button>
+        <button id="auth-toggle-btn" class="btn btn-sm btn-mango" type="button">Sign In</button>
       </div>
     </div>
   </header>
@@ -60,7 +114,7 @@
     <div id="toast-banner" class="toast hidden" role="status" aria-live="polite"></div>
 
     <!-- Auth Panel (Student Sign In & Sign Up) -->
-    <section id="auth-panel" class="card auth-panel hidden" aria-label="Account Sign In">
+    <section id="auth-panel" class="card chunky-card auth-panel hidden" aria-label="Account Sign In">
       <div class="card-header-row">
         <h2 id="auth-title">Sign In to DSATM CANTEEN</h2>
         <button id="auth-close-btn" class="btn-icon" type="button" aria-label="Close sign in panel">&times;</button>
@@ -108,34 +162,59 @@
     <div id="view-root"></div>
   </main>
 
-  <!-- Sticky Mobile Cart Bar -->
-  <div id="mobile-cart-bar" class="mobile-cart-bar hidden">
-    <div class="container mobile-cart-inner">
-      <div>
-        <strong id="cart-bar-count">0 items</strong>
-        <span id="cart-bar-total">₹0</span>
-      </div>
-      <button id="open-checkout-btn" class="btn btn-primary btn-sm" type="button">View Cart &amp; Checkout</button>
-    </div>
-  </div>
+  <!-- Floating Cart Pill (Menu / Home when cart has items) -->
+  <button id="floating-cart-btn" class="floating-cart-btn hidden" type="button" aria-label="Open cart drawer">
+    <span class="floating-cart-icon" aria-hidden="true">🛒</span>
+    <span id="floating-cart-text">0 items · ₹0</span>
+    <span class="floating-cart-cta">View Cart →</span>
+  </button>
 
-  <!-- Checkout Modal -->
-  <div id="checkout-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="checkout-heading">
-    <div class="modal-card">
+  <!-- Mobile Floating Bottom Navigation Bar -->
+  <nav id="mobile-bottom-nav" class="mobile-bottom-nav" aria-label="Quick mobile navigation">
+    <button type="button" class="mob-nav-btn active" data-mob-tab="home">
+      <span aria-hidden="true">🏠</span>
+      <span>Home</span>
+    </button>
+    <button type="button" class="mob-nav-btn" data-mob-tab="menu">
+      <span aria-hidden="true">🍽️</span>
+      <span>Menu</span>
+    </button>
+    <button type="button" class="mob-nav-btn" data-mob-tab="public-queue">
+      <span aria-hidden="true">📺</span>
+      <span>Live Board</span>
+    </button>
+  </nav>
+
+  <!-- Slide-In Cart & Checkout Drawer -->
+  <div id="checkout-modal" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="checkout-heading">
+    <div class="drawer-panel">
       <div class="card-header-row">
-        <h2 id="checkout-heading">Confirm Your Order</h2>
-        <button id="checkout-close-btn" class="btn-icon" type="button" aria-label="Close checkout">&times;</button>
+        <h2 id="checkout-heading">Your Cart &amp; Checkout</h2>
+        <button id="checkout-close-btn" class="btn-icon" type="button" aria-label="Close cart drawer">&times;</button>
       </div>
 
       <div id="checkout-items-list" class="checkout-items"></div>
 
-      <div class="checkout-summary">
-        <span>Estimated Subtotal</span>
-        <strong id="checkout-subtotal">₹0</strong>
+      <div class="bill-card">
+        <div class="checkout-summary">
+          <span>Item Total</span>
+          <strong id="checkout-subtotal">₹0</strong>
+        </div>
+        <p class="helper-note">Final prices and item availability are confirmed at order placement.</p>
       </div>
-      <p class="helper-note">Final prices and item availability are confirmed at order placement.</p>
 
       <form id="checkout-form" class="stack-form">
+        <div id="checkout-student-info" class="grid-2 hidden">
+          <label>
+            Student Name
+            <input id="checkout-user-name" type="text" readonly />
+          </label>
+          <label>
+            Phone
+            <input id="checkout-user-phone" type="text" readonly />
+          </label>
+        </div>
+
         <label>
           Order Type
           <select id="checkout-order-type" required>
@@ -158,14 +237,14 @@
           </select>
         </label>
 
-        <button id="place-order-btn" class="btn btn-primary" type="submit">Place Order</button>
+        <button id="place-order-btn" class="btn btn-primary btn-lg" type="submit">Place Order</button>
       </form>
     </div>
   </div>
 
   <!-- Item Reviews Modal -->
   <div id="reviews-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="reviews-heading">
-    <div class="modal-card">
+    <div class="modal-card chunky-card">
       <div class="card-header-row">
         <h2 id="reviews-heading">Dish Reviews</h2>
         <button id="reviews-close-btn" class="btn-icon" type="button" aria-label="Close reviews">&times;</button>
@@ -176,7 +255,7 @@
 
   <!-- Order Token / Printable Receipt Modal -->
   <div id="receipt-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="receipt-heading">
-    <div class="modal-card printable-receipt">
+    <div class="modal-card chunky-card printable-receipt">
       <div class="card-header-row no-print">
         <h2 id="receipt-heading">Order Token Receipt</h2>
         <button id="receipt-close-btn" class="btn-icon" type="button" aria-label="Close receipt">&times;</button>
@@ -190,7 +269,7 @@
 
   <!-- Change Password Modal -->
   <div id="password-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="password-heading">
-    <div class="modal-card">
+    <div class="modal-card chunky-card">
       <div class="card-header-row">
         <h2 id="password-heading">Account &amp; Password</h2>
         <button id="password-close-btn" class="btn-icon" type="button" aria-label="Close account modal">&times;</button>

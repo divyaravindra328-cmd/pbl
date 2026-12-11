@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS menu_items (
   price REAL NOT NULL CHECK (price >= 0),
   image_url TEXT NOT NULL DEFAULT '',
   stock_qty INTEGER NOT NULL DEFAULT 0 CHECK (stock_qty >= 0),
+  is_veg INTEGER NOT NULL DEFAULT 1 CHECK (is_veg IN (0, 1)),
   is_available INTEGER NOT NULL DEFAULT 1 CHECK (is_available IN (0, 1)),
   is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
