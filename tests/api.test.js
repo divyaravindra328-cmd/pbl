@@ -602,3 +602,93 @@ test('Menu filtering, Admin CRUD, public-queue privacy, CSV export, and password
   });
   assert.equal(relogin.status, 200);
 });
+
+test('Web push VAPID key, student subscription lifecycle, and READY transition', async () => {
+  const keyRes = await api('/api/notifications/vapid-public-key');
+  assert.equal(keyRes.status, 200);
+  assert.ok(typeof keyRes.data.publicKey === 'string' && keyRes.data.publicKey.length > 20);
+
+  // Unauthenticated and non-student role checks
+  assert.equal((await api('/api/notifications/status')).status, 401);
+  assert.equal(
+    (
+      await api('/api/notifications/subscribe', {
+        method: 'POST',
+        token: staffToken,
+        body: {
+          endpoint: 'https://updates.push.services.mozilla.com/wpush/v2/test-staff',
+          keys: { p256dh: 'testp256dh', auth: 'testauth' },
+        },
+      })
+    ).status,
+    403
+  );
+
+  // Invalid subscription returns 400
+  const invalidSub = await api('/api/notifications/subscribe', {
+    method: 'POST',
+    token: student1Token,
+    body: { endpoint: 'ftp://invalid-endpoint', keys: {} },
+  });
+  assert.equal(invalidSub.status, 400);
+
+  // Valid student subscription succeeds
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/fake-student-endpoint-123';
+  const subRes = await api('/api/notifications/subscribe', {
+    method: 'POST',
+    token: student1Token,
+    body: {
+      endpoint,
+      keys: { p256dh: 'fake-p256dh-key', auth: 'fake-auth-key' },
+    },
+  });
+  assert.equal(subRes.status, 201);
+  assert.equal(subRes.data.subscribed, true);
+  assert.equal(subRes.data.deviceCount, 1);
+
+  const statusRes = await api('/api/notifications/status', { token: student1Token });
+  assert.equal(statusRes.status, 200);
+  assert.equal(statusRes.data.subscribed, true);
+
+  // Order transition to READY still succeeds cleanly even if push transport has a fake endpoint
+  const menu = await api('/api/menu');
+  const item = menu.data.items.find((i) => i.stock_qty > 0);
+  const placed = await api('/api/orders', {
+    method: 'POST',
+    token: student1Token,
+    body: {
+      items: [{ menuItemId: item.id, quantity: 1 }],
+      orderType: 'TAKEAWAY',
+      paymentMode: 'UPI',
+    },
+  });
+  assert.equal(placed.status, 201);
+
+  const prep = await api(`/api/orders/${placed.data.order.id}/status`, {
+    method: 'PATCH',
+    token: staffToken,
+    body: { status: 'PREPARING' },
+  });
+  assert.equal(prep.status, 200);
+
+  const ready = await api(`/api/orders/${placed.data.order.id}/status`, {
+    method: 'PATCH',
+    token: staffToken,
+    body: { status: 'READY' },
+  });
+  assert.equal(ready.status, 200);
+  assert.equal(ready.data.order.status, 'READY');
+
+  // Unsubscribe removes endpoint cleanly
+  const unsub = await api('/api/notifications/unsubscribe', {
+    method: 'POST',
+    token: student1Token,
+    body: { endpoint },
+  });
+  assert.equal(unsub.status, 200);
+  assert.equal(unsub.data.removed, 1);
+
+  const statusAfter = await api('/api/notifications/status', { token: student1Token });
+  assert.equal(statusAfter.status, 200);
+  assert.equal(statusAfter.data.subscribed, false);
+});

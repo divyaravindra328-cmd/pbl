@@ -2035,3 +2035,36 @@ input[readonly] {
     display: none !important;
   }
 }
+
+.push-banner {
+  background: linear-gradient(120deg, rgba(18, 194, 160, 0.16), rgba(53, 182, 255, 0.18));
+  border: 3px solid var(--border-ink);
+  border-radius: 20px;
+  padding: 0.9rem 1rem;
+  margin-bottom: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.ready-alert-card {
+  border-color: var(--mint);
+  text-align: center;
+}
+
+.ready-token-pill {
+  display: inline-block;
+  margin: 0.55rem 0;
+  padding: 0.45rem 1.15rem;
+  font-family: var(--font-display);
+  font-size: 1.7rem;
+  letter-spacing: 0.04em;
+  background: var(--mint);
+  color: #181024;
+  border: 3px solid #181024;
+  border-radius: 16px;
+  box-shadow: 4px 4px 0 #181024;
+}

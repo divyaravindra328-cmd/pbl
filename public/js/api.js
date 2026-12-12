@@ -122,5 +122,14 @@
         body: { newPassword },
       }),
     exportOrdersCsv: () => request('/api/admin/export-orders', { rawText: true }),
+
+    getVapidPublicKey: () => request('/api/notifications/vapid-public-key'),
+    getPushStatus: () => request('/api/notifications/status'),
+    subscribePush: (subscription) =>
+      request('/api/notifications/subscribe', { method: 'POST', body: { subscription } }),
+    unsubscribePush: (endpoint) =>
+      request('/api/notifications/unsubscribe', { method: 'POST', body: { endpoint } }),
+    sendTestPush: () =>
+      request('/api/notifications/test', { method: 'POST' }),
   };
 })(window);

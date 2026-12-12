@@ -106,3 +106,23 @@ CREATE INDEX IF NOT EXISTS idx_order_status_history_order_id
 
 CREATE INDEX IF NOT EXISTS idx_feedback_menu_item_id
   ON feedback (menu_item_id);
+
+-- 7. App settings table (e.g., auto-generated VAPID keys if not supplied via env)
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 8. Web Push subscriptions for mobile & browser ready notifications
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user_id
+  ON push_subscriptions (user_id);

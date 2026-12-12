@@ -1,6 +1,7 @@
 const express = require('express');
 const { getDb } = require('../db/connection');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { notifyOrderReady } = require('../services/pushService');
 const {
   ORDER_STATUSES,
   PAYMENT_MODES,
@@ -530,6 +531,10 @@ router.patch('/:id/status', authenticate, requireRole('STAFF', 'ADMIN'), (req, r
     });
 
     const [enriched] = enrichOrders(db, [updatedOrder]);
+    if (targetStatus === 'READY') {
+      // Fire-and-forget mobile/browser Web Push without blocking API response
+      notifyOrderReady(enriched).catch(() => {});
+    }
     return res.json({ order: enriched });
   } catch (err) {
     return next(err);

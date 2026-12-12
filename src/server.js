@@ -10,6 +10,7 @@ const menuRoutes = require('./routes/menu');
 const orderRoutes = require('./routes/orders');
 const feedbackRoutes = require('./routes/feedback');
 const adminRoutes = require('./routes/admin');
+const notificationRoutes = require('./routes/notifications');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 function createApp() {
@@ -37,6 +38,7 @@ function createApp() {
   app.use('/api/orders', orderRoutes);
   app.use('/api/feedback', feedbackRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/notifications', notificationRoutes);
 
   // API 404 and safe global error handler
   app.use('/api', notFoundHandler);

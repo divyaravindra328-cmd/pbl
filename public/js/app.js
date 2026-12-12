@@ -24,6 +24,11 @@
     healthCounts: null,
     spunItem: null,
     knownReadyOrderIds: new Set(),
+    readyOrderBaselineLoaded: false,
+    pushSupported: false,
+    pushSubscribed: false,
+    pushBusy: false,
+    swRegistration: null,
     menuItems: [],
     allMenuItems: [],
     categories: [],
@@ -81,6 +86,11 @@
   const floatingCartBtn = document.getElementById('floating-cart-btn');
   const floatingCartText = document.getElementById('floating-cart-text');
   const mobileBottomNav = document.getElementById('mobile-bottom-nav');
+  const readyAlertModal = document.getElementById('ready-alert-modal');
+  const readyAlertBody = document.getElementById('ready-alert-body');
+  const readyAlertCloseBtn = document.getElementById('ready-alert-close-btn');
+  const readyAlertOkBtn = document.getElementById('ready-alert-ok-btn');
+  const readyAlertOrdersBtn = document.getElementById('ready-alert-orders-btn');
 
   const checkoutModal = document.getElementById('checkout-modal');
   const checkoutCloseBtn = document.getElementById('checkout-close-btn');
@@ -208,6 +218,217 @@
       confettiLayer.appendChild(piece);
       setTimeout(() => piece.remove(), 2200);
     }
+  }
+
+  function playReadyChime() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const notes = [587.33, 880, 1174.66];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = freq;
+        const start = ctx.currentTime + idx * 0.11;
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.28);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.3);
+      });
+    } catch {
+      // Ignore audio autoplay blocks cleanly
+    }
+  }
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; i += 1) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+  }
+
+  async function initPushSupport() {
+    state.pushSupported =
+      'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    if (!state.pushSupported) return;
+    try {
+      state.swRegistration = await navigator.serviceWorker.register('/sw.js');
+    } catch {
+      state.pushSupported = false;
+    }
+  }
+
+  async function syncPushSubscriptionState() {
+    if (!state.user || state.user.role !== 'STUDENT') {
+      state.pushSubscribed = false;
+      return;
+    }
+    try {
+      if (state.swRegistration && Notification.permission === 'granted') {
+        const sub = await state.swRegistration.pushManager.getSubscription();
+        if (sub) {
+          await api.subscribePush(sub.toJSON ? sub.toJSON() : sub).catch(() => {});
+          state.pushSubscribed = true;
+          return;
+        }
+      }
+      const status = await api.getPushStatus().catch(() => ({ subscribed: false }));
+      state.pushSubscribed = Boolean(status.subscribed);
+    } catch {
+      state.pushSubscribed = false;
+    }
+  }
+
+  async function enableMobilePushAlerts() {
+    if (!state.user || state.user.role !== 'STUDENT') {
+      showToast('Sign in as a Student to enable pickup alerts', true);
+      return;
+    }
+    if (!state.pushSupported || !state.swRegistration) {
+      showToast('Push notifications are not supported in this browser.', true);
+      return;
+    }
+
+    state.pushBusy = true;
+    renderActiveTab();
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        showToast('Please allow notifications in browser settings to receive ready alerts.', true);
+        return;
+      }
+
+      const { publicKey } = await api.getVapidPublicKey();
+      let sub = await state.swRegistration.pushManager.getSubscription();
+      if (!sub) {
+        sub = await state.swRegistration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey),
+        });
+      }
+      await api.subscribePush(sub.toJSON ? sub.toJSON() : sub);
+      state.pushSubscribed = true;
+      playReadyChime();
+      showToast('Mobile Ready Alerts enabled!');
+    } catch (err) {
+      showToast(err.message || 'Could not enable mobile push alerts', true);
+    } finally {
+      state.pushBusy = false;
+      renderActiveTab();
+    }
+  }
+
+  function showReadyAlertPopup(order) {
+    if (!readyAlertModal || !readyAlertBody || !order) return;
+    const itemSummary = (order.items || [])
+      .map((i) => `${i.item_name} × ${i.quantity}`)
+      .join(', ');
+    readyAlertBody.innerHTML = `
+      <h2 id="ready-alert-heading">Your Food Is Ready!</h2>
+      <div class="ready-token-pill">${escapeHtml(order.order_number)}</div>
+      <p style="font-weight:700;">Please collect your order from the DSATM CANTEEN counter.</p>
+      ${itemSummary ? `<p class="muted" style="margin-top:0.35rem;">${escapeHtml(itemSummary)}</p>` : ''}
+    `;
+    readyAlertModal.classList.remove('hidden');
+  }
+
+  function checkStudentReadyOrders(orders, allowAlerts = true) {
+    if (!Array.isArray(orders)) return;
+    const prevReady = state.knownReadyOrderIds;
+    const newlyReady = orders.filter((o) => o.status === 'READY' && !prevReady.has(o.id));
+    orders.forEach((o) => {
+      if (o.status === 'READY') prevReady.add(o.id);
+    });
+
+    if (!state.readyOrderBaselineLoaded) {
+      state.readyOrderBaselineLoaded = true;
+      return;
+    }
+
+    if (allowAlerts && newlyReady.length > 0) {
+      const firstReady = newlyReady[0];
+      launchConfetti();
+      playReadyChime();
+      showToast(`Order ${firstReady.order_number} is READY for pickup!`);
+      showReadyAlertPopup(firstReady);
+
+      if (
+        document.hidden &&
+        state.swRegistration &&
+        'Notification' in window &&
+        Notification.permission === 'granted'
+      ) {
+        state.swRegistration
+          .showNotification('Order Ready for Pickup!', {
+            body: `Token ${firstReady.order_number} is ready at DSATM CANTEEN.`,
+            icon: '/images/canteen-icon-192.png',
+            tag: `dsatm-canteen-${firstReady.id}`,
+            renotify: true,
+          })
+          .catch(() => {});
+      }
+    }
+  }
+
+  function renderPushAlertCard() {
+    if (!state.user || state.user.role !== 'STUDENT') return '';
+    const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+    const isStandalone =
+      window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    const permission = 'Notification' in window ? Notification.permission : 'unsupported';
+
+    if (!state.pushSupported) {
+      return `
+        <div class="push-banner">
+          <div>
+            <strong>Pickup Alerts</strong>
+            <p class="muted">${isIos && !isStandalone ? 'On iPhone, tap Share → Add to Home Screen first to enable mobile push alerts.' : 'Keep this page open to hear the chime & popup when your order is Ready.'}</p>
+          </div>
+        </div>
+      `;
+    }
+
+    if (permission === 'denied') {
+      return `
+        <div class="push-banner">
+          <div>
+            <strong>Mobile Notifications Blocked</strong>
+            <p class="muted">Allow notifications in browser site settings to receive background Ready alerts.</p>
+          </div>
+        </div>
+      `;
+    }
+
+    if (state.pushSubscribed) {
+      return `
+        <div class="push-banner">
+          <div>
+            <strong>Mobile Ready Alerts Active</strong>
+            <p class="muted">You will receive a phone notification as soon as Staff marks your order Ready.</p>
+          </div>
+          <button type="button" id="test-push-btn" class="btn btn-outline btn-xs" ${state.pushBusy ? 'disabled' : ''}>Send Test Alert</button>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="push-banner">
+        <div>
+          <strong>Get Mobile Push Alerts When Food Is Ready</strong>
+          <p class="muted">Receive a phone notification even when you switch apps or lock your screen.</p>
+        </div>
+        <button type="button" id="enable-push-btn" class="btn btn-mint btn-xs" ${state.pushBusy ? 'disabled' : ''}>${state.pushBusy ? 'Enabling...' : 'Enable Mobile Alerts'}</button>
+      </div>
+    `;
   }
 
   function updateOpenStatus() {
@@ -532,6 +753,7 @@
       } else if (tabId === 'my-orders') {
         const data = await api.getMyOrders();
         state.myOrders = data.orders || [];
+        checkStudentReadyOrders(state.myOrders, true);
       } else if (tabId === 'public-queue') {
         const requests = [api.getPublicQueue()];
         if (state.user && state.user.role === 'STUDENT') {
@@ -541,18 +763,8 @@
         state.publicQueue = data.queue || [];
         state.publicQueueSummary = data.summary || null;
         if (myData && Array.isArray(myData.orders)) {
-          const prevReady = state.knownReadyOrderIds;
-          const newlyReady = myData.orders.filter(
-            (o) => o.status === 'READY' && !prevReady.has(o.id)
-          );
           state.myOrders = myData.orders;
-          myData.orders.forEach((o) => {
-            if (o.status === 'READY') prevReady.add(o.id);
-          });
-          if (newlyReady.length > 0 && prevReady.size > 0) {
-            launchConfetti();
-            showToast(`Order ${newlyReady[0].order_number} is READY for pickup!`);
-          }
+          checkStudentReadyOrders(myData.orders, true);
         }
       } else if (tabId === 'staff-queue') {
         const data = await api.getStaffQueue(state.staffStatusFilter);
@@ -939,12 +1151,13 @@
   }
 
   function renderMyOrdersView() {
+    const pushCard = renderPushAlertCard();
     if (state.myOrders.length === 0) {
-      viewRoot.innerHTML = `<div class="card"><h2>My Orders</h2><p class="muted">You haven't placed any orders yet. Head to Menu &amp; Order to start!</p></div>`;
+      viewRoot.innerHTML = `${pushCard}<div class="card"><h2>My Orders</h2><p class="muted">You haven't placed any orders yet. Head to Menu &amp; Order to start!</p></div>`;
       return;
     }
 
-    viewRoot.innerHTML = state.myOrders
+    viewRoot.innerHTML = pushCard + state.myOrders
       .map((order) => {
         const itemsHtml = order.items
           .map((item) => {
@@ -1071,6 +1284,7 @@
       : '';
 
     viewRoot.innerHTML = `
+      ${renderPushAlertCard()}
       ${renderOrderTracker(latestTrackableOrder)}
       <div class="card">
         <div class="card-header-row">
@@ -1453,6 +1667,17 @@
       if (['public-queue', 'my-orders', 'staff-queue'].includes(state.activeTab)) {
         await loadTabData(state.activeTab);
         renderActiveTab();
+        return;
+      }
+      // Keep watching student's active orders across Home and Menu tabs too
+      if (state.user && state.user.role === 'STUDENT') {
+        try {
+          const data = await api.getMyOrders();
+          state.myOrders = data.orders || [];
+          checkStudentReadyOrders(state.myOrders, true);
+        } catch {
+          // Ignore background poll errors
+        }
       }
     }, 10000);
   }
@@ -1464,6 +1689,9 @@
       state.user = null;
       state.cart = {};
       state.myOrders = [];
+      state.knownReadyOrderIds.clear();
+      state.readyOrderBaselineLoaded = false;
+      state.pushSubscribed = false;
       showToast('Signed out');
       updateHeaderAndNav();
       switchTab(getTabsForRole(null)[0].id);
@@ -1496,9 +1724,17 @@
       const data = await api.login(identifier, password);
       api.setToken(data.token);
       state.user = data.user;
+      state.knownReadyOrderIds.clear();
+      state.readyOrderBaselineLoaded = false;
       authPanel.classList.add('hidden');
       loginForm.reset();
       showToast(`Welcome, ${data.user.name}!`);
+      if (data.user.role === 'STUDENT') {
+        const myData = await api.getMyOrders().catch(() => ({ orders: [] }));
+        state.myOrders = myData.orders || [];
+        checkStudentReadyOrders(state.myOrders, false);
+        await syncPushSubscriptionState();
+      }
       updateHeaderAndNav();
       const targetTab = data.user.role === 'STUDENT' ? 'menu' : getTabsForRole(data.user.role)[0].id;
       await switchTab(targetTab);
@@ -1519,9 +1755,12 @@
       const data = await api.register(payload);
       api.setToken(data.token);
       state.user = data.user;
+      state.knownReadyOrderIds.clear();
+      state.readyOrderBaselineLoaded = true;
       authPanel.classList.add('hidden');
       registerForm.reset();
       showToast(`Account created! Welcome, ${data.user.name}`);
+      await syncPushSubscriptionState();
       updateHeaderAndNav();
       await switchTab('menu');
     } catch (err) {
@@ -1611,6 +1850,18 @@
   reviewsCloseBtn.addEventListener('click', () => reviewsModal.classList.add('hidden'));
   receiptCloseBtn.addEventListener('click', () => receiptModal.classList.add('hidden'));
   passwordCloseBtn.addEventListener('click', () => passwordModal.classList.add('hidden'));
+  if (readyAlertCloseBtn) {
+    readyAlertCloseBtn.addEventListener('click', () => readyAlertModal.classList.add('hidden'));
+  }
+  if (readyAlertOkBtn) {
+    readyAlertOkBtn.addEventListener('click', () => readyAlertModal.classList.add('hidden'));
+  }
+  if (readyAlertOrdersBtn) {
+    readyAlertOrdersBtn.addEventListener('click', async () => {
+      readyAlertModal.classList.add('hidden');
+      await switchTab('my-orders');
+    });
+  }
   printReceiptBtn.addEventListener('click', () => window.print());
 
   function openPasswordModal() {
@@ -1757,6 +2008,28 @@
       state.availableOnly = !state.availableOnly;
       await loadTabData('menu');
       renderActiveTab();
+      return;
+    }
+
+    if (e.target.closest('#enable-push-btn')) {
+      await enableMobilePushAlerts();
+      return;
+    }
+
+    if (e.target.closest('#test-push-btn')) {
+      try {
+        const res = await api.sendTestPush();
+        playReadyChime();
+        const sent = res.result?.sent || 0;
+        showToast(
+          sent > 0
+            ? 'Test alert sent! Check your phone notification tray.'
+            : 'No active push subscription found on this device — re-enable alerts.',
+          sent === 0
+        );
+      } catch (err) {
+        showToast(err.message || 'Could not send test alert', true);
+      }
       return;
     }
 
@@ -2149,8 +2422,19 @@
     syncBrandText();
     updateOpenStatus();
     setInterval(updateOpenStatus, 60000);
+    await initPushSupport();
     await checkHealth();
     await restoreSession();
+    if (state.user && state.user.role === 'STUDENT') {
+      const requestedTab = new URLSearchParams(window.location.search).get('tab');
+      if (requestedTab === 'my-orders' || requestedTab === 'public-queue') {
+        state.activeTab = requestedTab;
+      }
+      const myData = await api.getMyOrders().catch(() => ({ orders: [] }));
+      state.myOrders = myData.orders || [];
+      checkStudentReadyOrders(state.myOrders, false);
+      await syncPushSubscriptionState();
+    }
     updateHeaderAndNav();
     initSessionSplash();
     startQuoteRotation();
